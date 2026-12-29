@@ -262,3 +262,5 @@ cd LocalAgentDeck
 | `multiturn`（3 会话 × 4 轮） | 每轮重拼 267.6 ms | 历史追加热轮 180.7 ms（冷启动 250.0 ms） | **1.48×** | 97% | 每轮省 2251 prefill tokens |
 
 原始结果：`results/prefix_bench_35b.md/.json`、`results/prefix_multiturn_35b.md/.json`（1.7B 的赛前结果仍保留在 `results/prefix_bench.*` / `prefix_multiturn.*`）。35B 是 MoE（3B 激活），prefill 快、TTFT 地板受调度开销影响，因此加速倍数小于 1.7B，但 cached tokens 占比同样达到 97%。
+
+推送后本地复跑 `scripts/release_check.py` 结果 **7/7 项 PASS**（含远端 `origin/main` 同步、工作区干净、84 passed）。
