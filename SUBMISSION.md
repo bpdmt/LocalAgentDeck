@@ -1,0 +1,140 @@
+# LocalAgent Deck · 参赛作品说明文档（提交版）
+
+> 赛道：Build on SGLang 线上黑客松 · **方向一（Agent / 垂类应用）**
+> 作品名：**LocalAgent Deck —— SGLang 本地多 Agent 控制台**
+> 评审基线：baseline commit `038d33a`（2026-12-30）；赛期改动见 `git log 038d33a..HEAD`
+> 状态标记：`【赛期回填】` 表示需在 2027-01-11 拿到 AMD 48GB 卡 / Qwen4-35B 后复测填入的数字
+
+---
+
+## 1. 一句话
+
+在单张 GPU 上用 **SGLang** 部署本地大模型，在其上跑一套**断网可用**的多 Agent 控制台：值班场景模板一键派发任务 → 模型自主调用本地知识库/工具 → 逐 step 轨迹可审计、可回放 → 多任务并发排队 + 实时资源面板 → 利用 **SGLang prefix cache（RadixAttention）做会话级前缀复用**，把多会话首 token 延迟从 200+ ms 压到 20+ ms。
+
+## 2. 面向谁、解决什么（用户价值 35%）
+
+- **目标用户**：数据不能出内网、又不能调外部 API 的研发 / 运维 / 值班团队。
+- **痛点**：值班时要翻 4 份手册/规范/制度找处置步骤，慢且易漏；把工单/告警交给云端大模型又过不了数据合规。
+- **做法**：知识库（`kb/` 4 篇值班手册，纯本地 BM25 检索、答案带来源文件与行号）+ 本地 Agent 工具沙箱（文件读写限定 `workspace/`、`run_python` 系统命令护栏）+ 控制台（任务列表、逐 step 轨迹、资源看板、基准卡片）。
+- **演示场景**：研发值班助手「三件套」——**告警处置 / 发布检查 / 交接摘要**，全部离线、全部本地推理。
+
+## 3. 架构
+
+```
+Browser（web/index.html，单页无外部 CDN）
+   │ HTTP /api/*
+server.py（FastAPI :8080）── 任务队列 + 并发信号量（AGENT_MAX_CONCURRENT=2）+ 轨迹落盘
+   │ POST /api/tasks → 后台线程 run_task()；GET /api/stats → 资源面板
+agent/loop.py（SYSTEM_PROMPT → JSON 动作协议 → dispatch → Observation → final_answer）
+   │ OpenAI 兼容 /v1/chat/completions          │ 本地工具（agent/tools.py）
+SGLang launch_server :30000（Qwen4-35B 量化版）   ├ list_dir / read_file / write_file / append_file
+   --enable-metrics / --enable-cache-report     ├ calc（AST 白名单）
+                                                ├ run_python（静态护栏 + 20s 超时）
+                                                └ search_kb → agent/kb.py（BM25，中文 bigram）
+```
+
+**关键设计**
+
+| 点 | 说明 |
+|---|---|
+| JSON 动作协议 | 模型每轮只输出 `{"thought","action","args"}`，解析器容忍前后废话与代码块，跨模型通用、离线可调试 |
+| 工具沙箱 | 文件操作 `resolve()` 限制在 `workspace/`（含符号链接越界拦截）；`calc` 走 AST 白名单；`run_python` 正则拦截 `os.system / subprocess / socket / __import__` 等系统调用（实测 1.7B 会尝试越权，已被 `[ToolError]` 拦下） |
+| 并发与资源面板 | 信号量限流：超出并发上限任务 `queued` + `queue_position`，补位自动转 `running`；`/api/stats` 聚合控制台队列 + `nvidia-smi` + SGLang `/metrics`（KV 占用、运行/排队请求、吞吐、缓存命中） |
+| 会话级前缀复用 | ① `bench_prefix.py` 对比「每会话独立前缀」vs「共享长前缀」：TTFT 206.5ms → 24.0ms（8.6×），命中率 99%；② 多轮会话基准：历史追加 vs 每轮重拼，TTFT 229.3ms → 27.2ms（8.43×），每轮省 ~2367 prompt tokens prefill；③ 对比卡片可一键在控制台实时复跑 |
+| 审计回放 | 任务结束落盘 `results/runs/<id>.json`（events/answer/usage），控制台重启自动读回，逐 step 轨迹直接回看 |
+| 离线可得性 | 页面/脚本/后端无任何外网 URL 或 CDN；`scripts/offline_check.py` 静态扫描 + `--live` 运行时核对，双 PASS |
+
+## 4. 一键启动（离线）
+
+```bash
+cd LocalAgentDeck
+bash start.sh                     # 起 SGLang(:30000) + 控制台(:8080)，Ctrl+C 一起停
+# 打开 http://127.0.0.1:8080
+```
+
+赛期（AMD 官方 SGLang 镜像 + 48GB 卡）：
+
+```bash
+SGLANG_MODEL_PATH=/path/to/Qwen4-35B-AWQ SGLANG_EXTRA_ARGS="--mem-fraction-static 0.85" bash start.sh
+```
+
+常用环境变量：`SGLANG_PORT(30000)` `WEB_PORT(8080)` `SGLANG_MODEL_PATH` `SGLANG_BASE_URL` `SGLANG_MODEL` `AGENT_WORKSPACE` `AGENT_KB_DIR` `AGENT_MAX_STEPS(8)` `AGENT_MAX_CONCURRENT(2)` `AGENT_RUNS_DIR` `SGLANG_EXTRA_ARGS` `NO_LLM=1`。
+
+> 本地 WSL 验证环境专用参数（`--attention-backend triton --sampling-backend pytorch`）由 `start.sh` 在检测到 `/root/sglang-ht/venv` 时自动附加；AMD 镜像环境不会带。
+
+**复现与自检命令**
+
+```bash
+python -m pytest tests -q                         # 80 passed（不需要推理服务）
+python scripts/offline_check.py                   # 离线静态扫描
+python scripts/offline_check.py --live            # 启动后运行时检查
+python run_demo.py --task "ALM-2003 推理服务显存不足报警了，应该怎么处理？请依据值班手册给出处置步骤。"
+python bench_prefix.py --mode all                 # 多会话共享前缀 + 多轮会话复用两组基准
+```
+
+## 5. 90 秒演示路径（对应 `../Build-on-SGLang-90秒演示视频分镜.md`）
+
+1. `bash start.sh` 一条命令起服务（SGLang + 控制台）。
+2. 点「场景模板 · 告警处置」→「派发」：`search_kb` 命中 `01-告警处理手册.md L15-L24` → 按手册 4 步作答（带来源行号）。
+3. 点「并发演示 ×3」：2 个 `running` + 第 3 个 `排队中 #1`，补位完成；左栏「运行状态 · 实时资源面板」KV 占用、显存、吞吐跳动。
+4. 点「运行对比基准（6 会话）」：卡片展示 TTFT 提速倍数、三根条形图、命中率与 cached tokens。
+5. 输入越权指令：`run_python` 返回 `[ToolError]`，未执行任何系统命令，任务正常收尾。
+
+## 6. 本机实测数据（2026-12-30，RTX 5060 Ti 8GB + WSL2 + Qwen3-1.7B，赛前本地验证）
+
+| 项目 | 结果 |
+|---|---|
+| 最小闭环（计算 17*23 → 写 answer.txt → 读回） | done，4 步 2.9s / 2213 tok |
+| 知识库问答（ALM-2003） | done，2 步 3.1s / 1809 tok，命中 `01-告警处理手册 L15-L24` |
+| 场景模板三连（告警处置 / 发布检查 / 交接摘要） | 全部 done（2 步）；3.48s/2182 tok、4.77s/2023 tok、3.55s/1829 tok；检索均命中正确章节 |
+| 并发 + 资源面板（`AGENT_MAX_CONCURRENT=2`） | 3 任务：t=0 两个 running、第三个 `queued #1`，~0.8s 补位，~1.6s 全 done；KV 11%→49%→0%，GPU 96~97%，吞吐峰值 ~150 tok/s，显存 6.6~7.1GB / 8151MB |
+| 前缀复用基准（8 会话，前缀 ~2350 tokens） | 独立前缀 TTFT 206.5ms → 共享前缀热命中 24.0ms（**8.6×**），命中率 99%，cached 2350 tok |
+| 多轮会话复用基准（3 会话 × 4 轮） | 无复用热轮 229.3ms → 会话复用热轮 27.2ms（**8.43×**），命中率 98%，每轮省 ~2367 prefill tokens |
+| 安全护栏 | 要求 `os.system("echo hacked")` → `[ToolError] run_python 仅用于纯计算/数据处理…`，未执行 |
+| 单元测试 | `tests/` **80 passed**（约 2s） |
+| 离线自检 | 静态 PASS + `--live` PASS |
+| 轨迹落盘回放 | 任务 → `results/runs/92015b4b.json` → 重启控制台自动读回，`events=action,observation,action,final` |
+
+> 上表为 1.7B 预验证数据；**赛期换 Qwen4-35B 量化版后须整体重跑并回填**（重点看：答复质量、并发下 GPU/KV/吞吐、prefix 倍数预计进一步放大）。
+
+## 7. 赛期新增清单（相对 baseline `038d33a`）
+
+| 类别 | 赛期新增（01-11 ~ 01-15） | 状态 |
+|---|---|---|
+| 适配 | `start.sh` 指向 Qwen4-35B 量化版权重复验；AMD 官方镜像内运行 | 待赛期 |
+| 文档 | 本文件 6 节数据回填、录 90 秒视频、Dockerfile 基础镜像 digest | 待赛期 |
+| 可选支线 | 方向二：1–2 个有效 issue/PR（ROCm 文档/脚本瑕疵） | 待评估 |
+
+**baseline 之前已完成**（`038d33a` 及更早）：SGLang 接入、Agent 主循环、7 个本地工具 + 沙箱护栏、知识库 4 篇 + BM25、控制台单页、并发排队、资源面板、前缀基准 + 卡片、场景模板、轨迹落盘回放、80 个单测、离线自检。
+
+## 8. 目录结构
+
+```
+LocalAgentDeck/
+├── agent/            client.py · tools.py · kb.py · loop.py
+├── kb/               4 篇演示值班手册（虚构样例）
+├── web/index.html    单页控制台（场景模板 / 资源面板 / 前缀对比卡片 / 轨迹时间线）
+├── server.py         FastAPI 后端 + 并发信号量 + 轨迹落盘/读回 + /api/stats
+├── bench_prefix.py   前缀复用基准（--mode prefix|multiturn|all）
+├── run_demo.py       命令行演示（打印逐 step trace）
+├── scripts/offline_check.py   离线自检
+├── tests/            80 个 pytest 用例
+├── results/          prefix_bench.* · prefix_multiturn.* · runs/（运行时，已 .gitignore）
+├── start.sh          一键启动     Dockerfile  离线交付草案
+├── BASELINE.md       baseline 登记（038d33a）
+└── README.md         开发文档与实测记录
+```
+
+## 9. 已知限制
+
+1. 本地只验证到 Qwen3-1.7B：答复质量对复杂汇总（如「回滚流程」5 步）归纳不全，属小模型上限，待 35B 复验；prefix 加速倍数在 35B 上预计更大。
+2. AMD ROCm / 官方镜像未在本地验证（本机只有 NVIDIA 8GB）；`Dockerfile` 为草案，赛期替换为 AMD 官方镜像 digest。
+3. 上下文隔离：当前每任务独立 messages（无跨任务污染），但未做同会话多轮记忆（多轮仅基准脚本验证）。
+4. 控制台任务状态保存在进程内存 + `results/runs/` 落盘；并发上限默认 2，可按卡调整 `AGENT_MAX_CONCURRENT`。
+
+## 10. 提交物核对（01-15 24:00 前）
+
+- [ ] 代码仓库 + 评审 commit（标明 baseline `038d33a`）→ 待创建远端并 push
+- [ ] 90 秒演示视频 → 分镜已定稿，待赛期 35B 环境录制
+- [x] 说明文档（本文件 + `README.md` + `start.sh` 一键启动脚本）
+- [ ] 方向二 Dockerfile + 权重（仅选做方向二时）

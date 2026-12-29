@@ -37,7 +37,7 @@
 - **并发与排队**：`server.py` 用 `AGENT_MAX_CONCURRENT`（默认 2）信号量限制同时执行的任务数，超出的任务 status=`queued` 并带 `queue_position`，拿到槽位后转 `running`；前端任务列表显示「排队中 #n」。
 - **运行状态 / 资源面板**：`/api/stats` 聚合三路数据——控制台队列（运行/排队/完成/失败）、`nvidia-smi`（显存 used/total、GPU 利用率）、SGLang `--enable-metrics` 暴露的 Prometheus `/metrics`（`token_usage`、`num_running_reqs`、`num_queue_reqs`、`gen_throughput`、`cache_hit_rate`、`kv_evictable_tokens` 等）；未开 metrics 时面板显示「需服务端开启 --enable-metrics」而其余功能不受影响。`/get_server_info` 结果缓存 30s，避免轮询压到推理服务。
 - **本地知识库**（`agent/kb.py`）：`kb/` 下 `.md/.txt` 按标题切段，纯标准库 BM25 检索（英文按词、中文按字符 bigram），`search_kb` 工具返回带来源文件与行号的片段；无外部向量库依赖，离线可用。
-- **前缀复用基准**（`bench_prefix.py`）：同一张卡上对比「每会话独立前缀」与「多会话共享长前缀」的 TTFT / cached_tokens / 命中率，用 SGLang `--enable-cache-report` 的 `usage.prompt_tokens_details.cached_tokens` 取数。
+- **前缀复用基准**（`bench_prefix.py`）：同一张卡上两种对比——① `--mode prefix`（默认）「每会话独立前缀」vs「多会话共享长前缀」的 TTFT / cached_tokens / 命中率；② `--mode multiturn` 多轮会话「每轮重拼历史（前缀带随机标记）」vs「历史追加（前缀稳定）」的 TTFT / 每轮实际 prefill tokens。数据均来自 SGLang `--enable-cache-report` 的 `usage.prompt_tokens_details.cached_tokens`，结果落盘 `results/prefix_bench.*` 与 `results/prefix_multiturn.*`。
 - **零第三方依赖**（除 FastAPI/uvicorn）：LLM 客户端用标准库 `urllib`。
 - **轨迹落盘与回放**：任务结束（done / failed / max_steps）后把完整任务（instruction / events / answer / usage）写入 `results/runs/<id>.json`；控制台重启时 `load_persisted_tasks()` 自动读回，任务列表与逐 step 轨迹可直接回看（`replayed=true`）。
 - **单元测试 + 离线自检**：`tests/` 78 个 pytest 用例（JSON 解析 / 工具沙箱与护栏 / BM25 检索 / `/api/stats` 聚合 / 落盘回放）；`scripts/offline_check.py` 静态扫描外网 URL 与外部资源引用，`--live` 再核对运行时只连本机推理服务。
@@ -58,7 +58,8 @@ LocalAgentDeck/
 ├── web/index.html     # 单页控制台（无外部 CDN，离线可用）
 ├── server.py          # FastAPI 后端 + 静态页
 ├── run_demo.py        # 命令行演示（打印逐 step trace）
-├── bench_prefix.py    # 前缀缓存对比基准
+├── bench_prefix.py    # 前缀缓存对比基准（--mode prefix|multiturn|all）
+├── SUBMISSION.md      # 参赛作品说明文档（提交版）
 ├── start.sh           # 一键启动：SGLang + 控制台
 ├── Dockerfile         # 离线交付草案（赛期替换 AMD 官方镜像 digest）
 ├── requirements.txt
@@ -180,6 +181,18 @@ cd LocalAgentDeck
 - 单测覆盖：`extract_json_objects` / `parse_action`、`run_task` 事件流（FakeClient 模拟 工具调用→Observation→final、parse_error 重试、ToolError 转 Observation、max_steps）、Workspace 路径穿越与符号链接越界、calc AST 白名单、`run_python` 系统命令护栏与超时、BM25 对三篇手册章节的命中行号、`/metrics` 解析与 `/api/stats` 聚合降级、任务排队位次、轨迹落盘/重启回放。
 - 实测：运行 1 条 ALM-2003 任务 → `results/runs/92015b4b.json`（5297B，4 个事件）→ 重启控制台后 `/api/tasks` 自动读回该任务，`/api/tasks/92015b4b` 的 `events=action,observation,action,final` 完整可回放。
 
+### 5.5 多轮会话复用基准（`bench_prefix.py --mode multiturn`，3 会话 × 4 轮，2026-12-30）
+
+对比同一会话内「历史追加（前缀稳定）」与「每轮重拼完整历史 + system 随机标记（前缀不稳定）」两种组织方式（每轮发送的语义内容相同）：
+
+| 方案 | 轮次 | TTFT 均值 | prompt tokens | cached tokens | 命中率 | 每轮实际 prefill tokens |
+|---|---|---|---|---|---|---|
+| A 无复用（每轮重拼、前缀带随机标记） | 全部 12 轮 | 232.0 ms | 2425 | 33 | 1% | 2391 |
+| B 会话复用 · 首轮（冷启动） | 第 1 轮 | 223.2 ms | 2369 | 30 | 1% | 2339 |
+| B 会话复用 · 后续轮次（热命中） | 第 2–4 轮 | **27.2 ms** | 2439 | 2400 | **98%** | **39** |
+
+**多轮会话复用后 TTFT 约为无复用方案的 1/8.43**（229.3 ms → 27.2 ms），每轮平均省去约 2367 个 prompt tokens 的重复 prefill。明细见 `results/prefix_multiturn.md` / `.json`。
+
 ## 6. 与赛题评分对应（方向一：85%）
 
 | 评分维度 | 当前已有 | 赛期要补 |
@@ -199,5 +212,7 @@ cd LocalAgentDeck
 - [x] 90 秒演示视频脚本（`../Build-on-SGLang-90秒演示视频分镜.md`，7 镜逐秒；录制待赛期 35B 环境）
 - [x] 登记 baseline commit：`038d33a`（见 `BASELINE.md`）；本仓库为独立 git 仓库，赛期改动提交在其后
 - [x] 单元测试 `tests/`（78 passed）与离线自检 `scripts/offline_check.py`（静态 + --live 均 PASS）（2026-12-30）
+- [x] 多轮会话复用基准 `bench_prefix.py --mode multiturn`（TTFT 229.3→27.2ms、8.43×、每轮省 ~2367 prefill tokens，2026-12-30）
+- [x] 提交版说明文档 `SUBMISSION.md`（架构/启动/演示路径/实测数据/赛期新增清单/限制，2026-12-30）
 - [x] 任务轨迹落盘 `results/runs/` + 控制台重启后自动读回回放（2026-12-30 实测）
 - [x] 登记后 `git init` + 首次提交已完成（2026-12-30）；**待对接远端仓库，赛期每次改动 push**

@@ -1,0 +1,346 @@
+{
+  "summary": {
+    "run_id": "ac6ad2",
+    "model": "default",
+    "kind": "multiturn",
+    "sessions": 3,
+    "turns": 4,
+    "kb_chars": 3437,
+    "stateless_all": {
+      "n": 12,
+      "ttft_mean_s": 0.232,
+      "prompt_tokens_mean": 2424.75,
+      "cached_tokens_mean": 33.4167,
+      "hit_rate_mean": 0.0138,
+      "new_prefill_tokens_mean": 2391.3333
+    },
+    "stateless_warm": {
+      "n": 9,
+      "ttft_mean_s": 0.2293,
+      "prompt_tokens_mean": 2442,
+      "cached_tokens_mean": 36.4444,
+      "hit_rate_mean": 0.0149,
+      "new_prefill_tokens_mean": 2405.5556
+    },
+    "session_all": {
+      "n": 12,
+      "ttft_mean_s": 0.0762,
+      "prompt_tokens_mean": 2421.25,
+      "cached_tokens_mean": 1807.3333,
+      "hit_rate_mean": 0.7412,
+      "new_prefill_tokens_mean": 613.9167
+    },
+    "session_cold": {
+      "n": 3,
+      "ttft_mean_s": 0.2232,
+      "prompt_tokens_mean": 2369,
+      "cached_tokens_mean": 30,
+      "hit_rate_mean": 0.0127,
+      "new_prefill_tokens_mean": 2339
+    },
+    "session_warm": {
+      "n": 9,
+      "ttft_mean_s": 0.0272,
+      "prompt_tokens_mean": 2438.6667,
+      "cached_tokens_mean": 2399.7778,
+      "hit_rate_mean": 0.9841,
+      "new_prefill_tokens_mean": 38.8889
+    },
+    "speedup_ttft_stateless_over_session_warm": 8.43,
+    "prefill_tokens_saved_per_warm_turn": 2366.7
+  },
+  "records": {
+    "stateless": [
+      {
+        "ttft_s": 0.2755,
+        "total_s": 0.4379,
+        "prompt_tokens": 2376,
+        "cached_tokens": 0,
+        "hit_rate": 0.0,
+        "text": "ALM-2003 是「推理服务显存不足」的",
+        "session": 0,
+        "turn": 0,
+        "question": "ALM-2003 应该怎么处理？",
+        "history_turns": 0
+      },
+      {
+        "ttft_s": 0.2321,
+        "total_s": 0.4028,
+        "prompt_tokens": 2412,
+        "cached_tokens": 36,
+        "hit_rate": 0.0149,
+        "text": "在处理 **ALM-2003 推理服务显存",
+        "session": 0,
+        "turn": 1,
+        "question": "--mem-fraction-static 要下调多少？",
+        "history_turns": 1
+      },
+      {
+        "ttft_s": 0.2467,
+        "total_s": 0.4229,
+        "prompt_tokens": 2446,
+        "cached_tokens": 36,
+        "hit_rate": 0.0147,
+        "text": "如果 **ALM-2003 推理服务显存不足",
+        "session": 0,
+        "turn": 2,
+        "question": "如果还是恢复不了怎么办？",
+        "history_turns": 2
+      },
+      {
+        "ttft_s": 0.2487,
+        "total_s": 0.4316,
+        "prompt_tokens": 2481,
+        "cached_tokens": 37,
+        "hit_rate": 0.0149,
+        "text": "### **ALM-2003 告警信息**\n\n-",
+        "session": 0,
+        "turn": 3,
+        "question": "这个告警是什么级别、多久要响应？",
+        "history_turns": 3
+      },
+      {
+        "ttft_s": 0.2305,
+        "total_s": 0.3918,
+        "prompt_tokens": 2372,
+        "cached_tokens": 37,
+        "hit_rate": 0.0156,
+        "text": "常规发布窗口是每周二、周四 10:00–1",
+        "session": 1,
+        "turn": 0,
+        "question": "常规发布窗口是什么时间？",
+        "history_turns": 0
+      },
+      {
+        "ttft_s": 0.2239,
+        "total_s": 0.4061,
+        "prompt_tokens": 2405,
+        "cached_tokens": 36,
+        "hit_rate": 0.015,
+        "text": "发布前检查清单有以下几条：\n\n1. 代码已合并到",
+        "session": 1,
+        "turn": 1,
+        "question": "发布前检查清单有哪几条？",
+        "history_turns": 1
+      },
+      {
+        "ttft_s": 0.2171,
+        "total_s": 0.387,
+        "prompt_tokens": 2438,
+        "cached_tokens": 36,
+        "hit_rate": 0.0148,
+        "text": "灰度发布有以下比例档位：\n\n- 灰度比例：",
+        "session": 1,
+        "turn": 2,
+        "question": "灰度发布有哪些比例档位？",
+        "history_turns": 2
+      },
+      {
+        "ttft_s": 0.2285,
+        "total_s": 0.3876,
+        "prompt_tokens": 2477,
+        "cached_tokens": 36,
+        "hit_rate": 0.0145,
+        "text": "任意一档错误率超过 0.5% 就要立即回",
+        "session": 1,
+        "turn": 3,
+        "question": "任意一档错误率超过多少要立即回滚？",
+        "history_turns": 3
+      },
+      {
+        "ttft_s": 0.2137,
+        "total_s": 0.3734,
+        "prompt_tokens": 2371,
+        "cached_tokens": 36,
+        "hit_rate": 0.0152,
+        "text": "值班交接四要素是：\n\n1. 当前未恢复的告警与",
+        "session": 2,
+        "turn": 0,
+        "question": "值班交接四要素是什么？",
+        "history_turns": 0
+      },
+      {
+        "ttft_s": 0.2179,
+        "total_s": 0.3782,
+        "prompt_tokens": 2406,
+        "cached_tokens": 36,
+        "hit_rate": 0.015,
+        "text": "P1 故障在 **15 分钟内未定位根因",
+        "session": 2,
+        "turn": 1,
+        "question": "P1 故障多久要升级？",
+        "history_turns": 1
+      },
+      {
+        "ttft_s": 0.2201,
+        "total_s": 0.3803,
+        "prompt_tokens": 2440,
+        "cached_tokens": 38,
+        "hit_rate": 0.0156,
+        "text": "升级时需带上以下信息：\n\n1. **告警名称**：明确",
+        "session": 2,
+        "turn": 2,
+        "question": "升级时需要带哪些信息？",
+        "history_turns": 2
+      },
+      {
+        "ttft_s": 0.2288,
+        "total_s": 0.3886,
+        "prompt_tokens": 2473,
+        "cached_tokens": 37,
+        "hit_rate": 0.015,
+        "text": "交接记录必须写在值班日志的「交接」章节，双方回复",
+        "session": 2,
+        "turn": 3,
+        "question": "交接记录写在哪才算完成交接？",
+        "history_turns": 3
+      }
+    ],
+    "session": [
+      {
+        "ttft_s": 0.2389,
+        "total_s": 0.4218,
+        "prompt_tokens": 2373,
+        "cached_tokens": 30,
+        "hit_rate": 0.0126,
+        "text": "ALM-2003 是「推理服务显存不足」的",
+        "session": 0,
+        "turn": 0,
+        "question": "ALM-2003 应该怎么处理？",
+        "history_turns": 0
+      },
+      {
+        "ttft_s": 0.0276,
+        "total_s": 0.2016,
+        "prompt_tokens": 2410,
+        "cached_tokens": 2369,
+        "hit_rate": 0.983,
+        "text": "在处理 **ALM-2003**（推理服务显存",
+        "session": 0,
+        "turn": 1,
+        "question": "--mem-fraction-static 要下调多少？",
+        "history_turns": 1
+      },
+      {
+        "ttft_s": 0.0289,
+        "total_s": 0.2004,
+        "prompt_tokens": 2442,
+        "cached_tokens": 2406,
+        "hit_rate": 0.9853,
+        "text": "如果 **ALM-2003**（推理服务显存不足",
+        "session": 0,
+        "turn": 2,
+        "question": "如果还是恢复不了怎么办？",
+        "history_turns": 2
+      },
+      {
+        "ttft_s": 0.0308,
+        "total_s": 0.2091,
+        "prompt_tokens": 2478,
+        "cached_tokens": 2438,
+        "hit_rate": 0.9839,
+        "text": "### **ALM-2003 告警级别**  \n",
+        "session": 0,
+        "turn": 3,
+        "question": "这个告警是什么级别、多久要响应？",
+        "history_turns": 3
+      },
+      {
+        "ttft_s": 0.214,
+        "total_s": 0.3755,
+        "prompt_tokens": 2367,
+        "cached_tokens": 30,
+        "hit_rate": 0.0127,
+        "text": "常规发布窗口是每周二、周四 10:00–1",
+        "session": 1,
+        "turn": 0,
+        "question": "常规发布窗口是什么时间？",
+        "history_turns": 0
+      },
+      {
+        "ttft_s": 0.0267,
+        "total_s": 0.1865,
+        "prompt_tokens": 2402,
+        "cached_tokens": 2363,
+        "hit_rate": 0.9838,
+        "text": "发布前检查清单有以下几条：\n\n1. 代码已合并到",
+        "session": 1,
+        "turn": 1,
+        "question": "发布前检查清单有哪几条？",
+        "history_turns": 1
+      },
+      {
+        "ttft_s": 0.0261,
+        "total_s": 0.1885,
+        "prompt_tokens": 2436,
+        "cached_tokens": 2398,
+        "hit_rate": 0.9844,
+        "text": "灰度发布有以下比例档位：\n\n- 灰度比例：",
+        "session": 1,
+        "turn": 2,
+        "question": "灰度发布有哪些比例档位？",
+        "history_turns": 2
+      },
+      {
+        "ttft_s": 0.0278,
+        "total_s": 0.1881,
+        "prompt_tokens": 2474,
+        "cached_tokens": 2432,
+        "hit_rate": 0.983,
+        "text": "任意一档错误率超过 0.5% 就要立即回",
+        "session": 1,
+        "turn": 3,
+        "question": "任意一档错误率超过多少要立即回滚？",
+        "history_turns": 3
+      },
+      {
+        "ttft_s": 0.2168,
+        "total_s": 0.3779,
+        "prompt_tokens": 2367,
+        "cached_tokens": 30,
+        "hit_rate": 0.0127,
+        "text": "值班交接四要素是：\n\n1. 当前未恢复的告警与",
+        "session": 2,
+        "turn": 0,
+        "question": "值班交接四要素是什么？",
+        "history_turns": 0
+      },
+      {
+        "ttft_s": 0.0266,
+        "total_s": 0.1855,
+        "prompt_tokens": 2402,
+        "cached_tokens": 2363,
+        "hit_rate": 0.9838,
+        "text": "P1 故障在 **15 分钟内未定位根因",
+        "session": 2,
+        "turn": 1,
+        "question": "P1 故障多久要升级？",
+        "history_turns": 1
+      },
+      {
+        "ttft_s": 0.0251,
+        "total_s": 0.1853,
+        "prompt_tokens": 2435,
+        "cached_tokens": 2398,
+        "hit_rate": 0.9848,
+        "text": "升级时需带上以下信息：\n\n1. **告警名称**：明确",
+        "session": 2,
+        "turn": 2,
+        "question": "升级时需要带哪些信息？",
+        "history_turns": 2
+      },
+      {
+        "ttft_s": 0.025,
+        "total_s": 0.1868,
+        "prompt_tokens": 2469,
+        "cached_tokens": 2431,
+        "hit_rate": 0.9846,
+        "text": "交接记录必须写在值班日志的「交接」章节，双方回复",
+        "session": 2,
+        "turn": 3,
+        "question": "交接记录写在哪才算完成交接？",
+        "history_turns": 3
+      }
+    ]
+  }
+}

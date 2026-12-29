@@ -185,6 +185,161 @@ def run_benchmark(
     return {"summary": summary, "records": records}
 
 
+# ---------------- 多轮会话复用对比（会话历史前缀逐轮增长） ----------------
+MULTI_TURN_SCRIPTS = [
+    [
+        "ALM-2003 应该怎么处理？",
+        "--mem-fraction-static 要下调多少？",
+        "如果还是恢复不了怎么办？",
+        "这个告警是什么级别、多久要响应？",
+    ],
+    [
+        "常规发布窗口是什么时间？",
+        "发布前检查清单有哪几条？",
+        "灰度发布有哪些比例档位？",
+        "任意一档错误率超过多少要立即回滚？",
+    ],
+    [
+        "值班交接四要素是什么？",
+        "P1 故障多久要升级？",
+        "升级时需要带哪些信息？",
+        "交接记录写在哪才算完成交接？",
+    ],
+    [
+        "回滚流程有哪几步？",
+        "回滚后要验证哪几个核心接口？",
+        "数据库变更回滚有什么要求？",
+        "回滚结论之后还要创建什么工单？",
+    ],
+]
+
+
+def run_multiturn_benchmark(
+    base_url: str,
+    model: str = "default",
+    kb_dir: str | os.PathLike | None = None,
+    sessions: int = 3,
+    turns: int = 4,
+    progress: Callable[[str], None] | None = None,
+) -> Dict[str, Any]:
+    """对比多轮对话的两种上下文组织方式：
+
+      A. stateless —— 每一轮都把完整会话历史拼成一个新前缀（每轮前缀带不同随机标记 → 前缀缓存无法命中）
+      B. session   —— 同一个会话内历史只追加（system+知识库前缀稳定 → 第 2 轮起历史 token 全部命中前缀缓存）
+
+    两者每轮发送的语义内容相同（同样的 system + 知识库 + 历史 + 当前问题），差别只在「前缀是否稳定可复用」。
+    """
+    kb_text = load_kb_text(Path(kb_dir or (HERE / "kb")))
+    run_id = uuid.uuid4().hex[:6]
+    sessions = max(1, min(int(sessions), len(MULTI_TURN_SCRIPTS)))
+    turns = max(2, min(int(turns), len(MULTI_TURN_SCRIPTS[0])))
+
+    def log(msg: str) -> None:
+        if progress:
+            progress(msg)
+
+    records: Dict[str, List[Dict[str, Any]]] = {"stateless": [], "session": []}
+
+    for s in range(sessions):
+        script = MULTI_TURN_SCRIPTS[s]
+
+        # ---------- A. stateless：每轮重新拼完整历史，前缀带随机标记（无缓存） ----------
+        history: List[Dict[str, str]] = []
+        for t in range(turns):
+            q = script[t]
+            nonce = uuid.uuid4().hex[:8]
+            system_a = (
+                "你是「星河订单平台」的值班助手。请严格依据下面的值班知识库回答问题，不要编造。\n"
+                f"[turn:{run_id}-{nonce}]\n\n{kb_text}\n\n===== 知识库结束 ====="
+            )
+            messages = [{"role": "system", "content": system_a}] + history + [{"role": "user", "content": q}]
+            r = stream_chat(base_url, model, messages)
+            r.update({"session": s, "turn": t, "question": q, "history_turns": t})
+            records["stateless"].append(r)
+            log(f"[A 无复用] sess{s} turn{t}: ttft={r['ttft_s']:.3f}s prompt={r['prompt_tokens']} cached={r['cached_tokens']} hit={r['hit_rate']:.0%}")
+            history = history + [{"role": "user", "content": q}, {"role": "assistant", "content": r["text"]}]
+
+        # ---------- B. session：同一 system 前缀 + 历史追加 ----------
+        system_b = (
+            "你是「星河订单平台」的值班助手。请严格依据下面的值班知识库回答问题，不要编造。\n"
+            f"[session:{run_id}-sess{s:02d}]\n\n{kb_text}\n\n===== 知识库结束 ====="
+        )
+        history_b: List[Dict[str, str]] = []
+        for t in range(turns):
+            q = script[t]
+            messages = [{"role": "system", "content": system_b}] + history_b + [{"role": "user", "content": q}]
+            r = stream_chat(base_url, model, messages)
+            r.update({"session": s, "turn": t, "question": q, "history_turns": t})
+            records["session"].append(r)
+            log(f"[B 会话复用] sess{s} turn{t}: ttft={r['ttft_s']:.3f}s prompt={r['prompt_tokens']} cached={r['cached_tokens']} hit={r['hit_rate']:.0%}")
+            history_b = history_b + [{"role": "user", "content": q}, {"role": "assistant", "content": r["text"]}]
+
+    def _grp(recs: List[Dict[str, Any]]) -> Dict[str, Any]:
+        return {
+            "n": len(recs),
+            "ttft_mean_s": _mean([r["ttft_s"] for r in recs]),
+            "prompt_tokens_mean": _mean([r["prompt_tokens"] for r in recs]),
+            "cached_tokens_mean": _mean([r["cached_tokens"] for r in recs]),
+            "hit_rate_mean": _mean([r["hit_rate"] for r in recs]),
+            "new_prefill_tokens_mean": _mean([max(0, r["prompt_tokens"] - r["cached_tokens"]) for r in recs]),
+        }
+
+    st = records["stateless"]
+    se = records["session"]
+    se_cold = [r for r in se if r["turn"] == 0]
+    se_warm = [r for r in se if r["turn"] >= 1]
+    st_warm = [r for r in st if r["turn"] >= 1]
+    summary: Dict[str, Any] = {
+        "run_id": run_id,
+        "model": model,
+        "kind": "multiturn",
+        "sessions": sessions,
+        "turns": turns,
+        "kb_chars": len(kb_text),
+        "stateless_all": _grp(st),
+        "stateless_warm": _grp(st_warm),
+        "session_all": _grp(se),
+        "session_cold": _grp(se_cold),
+        "session_warm": _grp(se_warm),
+    }
+    warm_ttft = summary["session_warm"]["ttft_mean_s"]
+    summary["speedup_ttft_stateless_over_session_warm"] = (
+        round(summary["stateless_warm"]["ttft_mean_s"] / warm_ttft, 2) if warm_ttft else None
+    )
+    saved = summary["stateless_warm"]["new_prefill_tokens_mean"] - summary["session_warm"]["new_prefill_tokens_mean"]
+    summary["prefill_tokens_saved_per_warm_turn"] = round(saved, 1)
+    return {"summary": summary, "records": records}
+
+
+def render_multiturn_markdown(result: Dict[str, Any]) -> str:
+    s, recs = result["summary"], result["records"]
+    st, se, sw, cw = s["stateless_warm"], s["session_all"], s["session_warm"], s["session_cold"]
+    md = [
+        "# 多轮会话复用对比（SGLang prefix cache · 会话历史追加）",
+        "",
+        f"- 运行：{s['run_id']}　模型：`{s['model']}`　{s['sessions']} 个会话 × {s['turns']} 轮　知识库 {s['kb_chars']} 字符",
+        "",
+        "| 方案 | 轮次 | TTFT 均值 | prompt tokens 均值 | cached tokens 均值 | 命中率 | 每轮实际 prefill tokens |",
+        "|---|---|---|---|---|---|---|",
+        f"| A 无复用（每轮重拼历史、前缀带随机标记） | 全部 {s['stateless_all']['n']} 轮 | {s['stateless_all']['ttft_mean_s']*1000:.1f} ms | {s['stateless_all']['prompt_tokens_mean']:.0f} | {s['stateless_all']['cached_tokens_mean']:.0f} | {s['stateless_all']['hit_rate_mean']:.0%} | {s['stateless_all']['new_prefill_tokens_mean']:.0f} |",
+        f"| B 会话复用 · 首轮（冷启动） | 第 1 轮 | {cw['ttft_mean_s']*1000:.1f} ms | {cw['prompt_tokens_mean']:.0f} | {cw['cached_tokens_mean']:.0f} | {cw['hit_rate_mean']:.0%} | {cw['new_prefill_tokens_mean']:.0f} |",
+        f"| B 会话复用 · 后续轮次（热命中） | 第 2–{s['turns']} 轮 | {sw['ttft_mean_s']*1000:.1f} ms | {sw['prompt_tokens_mean']:.0f} | {sw['cached_tokens_mean']:.0f} | {sw['hit_rate_mean']:.0%} | {sw['new_prefill_tokens_mean']:.0f} |",
+        "",
+        f"**多轮会话复用后 TTFT 约为无复用方案的 1/{s['speedup_ttft_stateless_over_session_warm']}**（{st['ttft_mean_s']*1000:.1f} ms → {sw['ttft_mean_s']*1000:.1f} ms），每轮平均省去约 {s['prefill_tokens_saved_per_warm_turn']:.0f} 个 prompt tokens 的重复 prefill。",
+        "",
+        "> 说明：两种方案每轮发送的语义内容相同（同一 system + 知识库 + 累计历史 + 当前问题）；A 每轮在 system 里换随机标记模拟「前缀不稳定」，B 是真实多轮会话的历史追加。cached_tokens 来自 SGLang `--enable-cache-report`。",
+        "",
+        "## 逐轮明细",
+        "",
+        "| 方案 | 会话 | 轮次 | 问题 | TTFT(ms) | prompt | cached | 命中率 |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for mode, label in (("stateless", "A 无复用"), ("session", "B 会话复用")):
+        for r in recs[mode]:
+            md.append(f"| {label} | sess{r['session']} | turn{r['turn']} | {r['question']} | {r['ttft_s']*1000:.1f} | {r['prompt_tokens']} | {r['cached_tokens']} | {r['hit_rate']:.0%} |")
+    return "\n".join(md) + "\n"
+
+
 def render_markdown(result: Dict[str, Any]) -> str:
     summary, records = result["summary"], result["records"]
     iso_s, sh_s = summary["isolated"], summary["shared"]
@@ -223,18 +378,31 @@ def main() -> int:
     ap.add_argument("--sessions", type=int, default=len(QUESTIONS))
     ap.add_argument("--repeat", type=int, default=1, help="知识库重复次数（放大前缀长度用）")
     ap.add_argument("--out-dir", default=str(HERE / "results"))
+    ap.add_argument("--mode", choices=["prefix", "multiturn", "all"], default="prefix", help="prefix=多会话共享前缀对比；multiturn=多轮会话历史复用对比；all=都跑")
+    ap.add_argument("--mt-sessions", type=int, default=3, help="多轮基准的会话数（每个会话独立脚本）")
+    ap.add_argument("--mt-turns", type=int, default=4, help="多轮基准每个会话的轮数")
     args = ap.parse_args()
-
-    print(f"前缀复用基准：{args.sessions} 个会话 × 2 种方案（{args.base_url}）")
-    result = run_benchmark(args.base_url, args.model, args.kb_dir, args.sessions, args.repeat, progress=print)
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "prefix_bench.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    (out_dir / "prefix_bench.md").write_text(render_markdown(result), encoding="utf-8")
-    print("\n===== 汇总 =====")
-    print(json.dumps(result["summary"], ensure_ascii=False, indent=2))
-    print(f"\n已写入 {out_dir / 'prefix_bench.json'} 与 {out_dir / 'prefix_bench.md'}")
+
+    if args.mode in ("prefix", "all"):
+        print(f"前缀复用基准：{args.sessions} 个会话 × 2 种方案（{args.base_url}）")
+        result = run_benchmark(args.base_url, args.model, args.kb_dir, args.sessions, args.repeat, progress=print)
+        (out_dir / "prefix_bench.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        (out_dir / "prefix_bench.md").write_text(render_markdown(result), encoding="utf-8")
+        print("\n===== 汇总（多会话共享前缀）=====")
+        print(json.dumps(result["summary"], ensure_ascii=False, indent=2))
+        print(f"\n已写入 {out_dir / 'prefix_bench.json'} 与 {out_dir / 'prefix_bench.md'}")
+
+    if args.mode in ("multiturn", "all"):
+        print(f"\n多轮会话复用基准：{args.mt_sessions} 个会话 × {args.mt_turns} 轮 × 2 种方案（{args.base_url}）")
+        mt = run_multiturn_benchmark(args.base_url, args.model, args.kb_dir, args.mt_sessions, args.mt_turns, progress=print)
+        (out_dir / "prefix_multiturn.json").write_text(json.dumps(mt, ensure_ascii=False, indent=2), encoding="utf-8")
+        (out_dir / "prefix_multiturn.md").write_text(render_multiturn_markdown(mt), encoding="utf-8")
+        print("\n===== 汇总（多轮会话复用）=====")
+        print(json.dumps(mt["summary"], ensure_ascii=False, indent=2))
+        print(f"\n已写入 {out_dir / 'prefix_multiturn.json'} 与 {out_dir / 'prefix_multiturn.md'}")
     return 0
 
 
