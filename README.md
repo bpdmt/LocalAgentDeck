@@ -253,3 +253,12 @@ cd LocalAgentDeck
 - 实例的 `/tmp` 重启即清空，`/mnt/workspace` 持久；模型权重放 `/mnt/workspace/models/`，加载前 `cp -a` 到 `/root/models/`（本地盘 560G 可用）可把权重加载从 ~11 分钟缩到 ~1 分钟。
 - 赛期卡（AMD Radeon PRO W7900D 48GB×2）显存放不下 57G FP8，需按官方镜像支持的量化格式选更小权重或分卡；`--trust-remote-code`、`SGLANG_USE_AITER=1` 这两个前提在官方镜像上同样要确认。
 - `/api/stats` 已加 AMD 适配（`rocm-smi --json` 优先、sysfs 回退；NVIDIA `nvidia-smi` 路径不变），实例实测返回 `AMD GPU (M3080202)`、显存 160068.5 / 196288.0 MB、并发演示 GPU 利用率峰值 100%；对应单测 3 个，`tests/` 共 **84 passed**。
+
+### 8.4 35B 基准结果（`bench_prefix.py --mode all --sessions 8`）
+
+| 基准 | 方案 A | 方案 B（复用热命中） | 提速 | 命中率 | 说明 |
+|---|---|---|---|---|---|
+| `prefix`（8 会话，前缀 3513 字符） | 独立前缀 244.4 ms | 共享前缀 154.4 ms（冷启动 240.9 ms） | **1.58×** | 97% | cached 2176 tok / 会话 |
+| `multiturn`（3 会话 × 4 轮） | 每轮重拼 267.6 ms | 历史追加热轮 180.7 ms（冷启动 250.0 ms） | **1.48×** | 97% | 每轮省 2251 prefill tokens |
+
+原始结果：`results/prefix_bench_35b.md/.json`、`results/prefix_multiturn_35b.md/.json`（1.7B 的赛前结果仍保留在 `results/prefix_bench.*` / `prefix_multiturn.*`）。35B 是 MoE（3B 激活），prefill 快、TTFT 地板受调度开销影响，因此加速倍数小于 1.7B，但 cached tokens 占比同样达到 97%。

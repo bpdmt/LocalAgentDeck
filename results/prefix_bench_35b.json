@@ -1,0 +1,190 @@
+{
+  "summary": {
+    "run_id": "34daad",
+    "model": "default",
+    "sessions": 8,
+    "prefix_chars": 3513,
+    "isolated": {
+      "ttft_mean_s": 0.2444,
+      "hit_rate_mean": 0.0,
+      "cached_tokens_mean": 0,
+      "prompt_tokens_mean": 2219.625,
+      "total_s_mean": 0.4962
+    },
+    "shared": {
+      "cold_ttft_s": 0.2409,
+      "cold_hit_rate": 0.0,
+      "warm_ttft_mean_s": 0.1544,
+      "warm_hit_rate_mean": 0.9744,
+      "warm_cached_tokens_mean": 2176,
+      "warm_total_s_mean": 0.4065
+    },
+    "speedup_ttft_isolated_over_shared_warm": 1.58
+  },
+  "records": {
+    "isolated": [
+      {
+        "ttft_s": 0.2626,
+        "total_s": 0.5154,
+        "prompt_tokens": 2223,
+        "cached_tokens": 0,
+        "hit_rate": 0.0,
+        "text": "# ALM-2003 推理服务显存不足 处理",
+        "session": 0,
+        "question": "ALM-2003 应该怎么处理？"
+      },
+      {
+        "ttft_s": 0.241,
+        "total_s": 0.4937,
+        "prompt_tokens": 2218,
+        "cached_tokens": 0,
+        "hit_rate": 0.0,
+        "text": "根据《发布与回滚规范》，常规发布窗口如下：\n\n- **",
+        "session": 1,
+        "question": "常规发布窗口是什么时间？"
+      },
+      {
+        "ttft_s": 0.2453,
+        "total_s": 0.4938,
+        "prompt_tokens": 2220,
+        "cached_tokens": 0,
+        "hit_rate": 0.0,
+        "text": "根据值班交接制度中的故障等级定义和告警升级路径：\n\n##",
+        "session": 2,
+        "question": "P1 故障多久要升级？"
+      },
+      {
+        "ttft_s": 0.2436,
+        "total_s": 0.4938,
+        "prompt_tokens": 2218,
+        "cached_tokens": 0,
+        "hit_rate": 0.0,
+        "text": "根据《发布与回滚规范》，回滚流程目标 **5 分钟内",
+        "session": 3,
+        "question": "回滚流程有哪几步？"
+      },
+      {
+        "ttft_s": 0.2411,
+        "total_s": 0.4934,
+        "prompt_tokens": 2218,
+        "cached_tokens": 0,
+        "hit_rate": 0.0,
+        "text": "根据**值班交接制度**，交接内容四要素如下：\n\n1.",
+        "session": 4,
+        "question": "值班交接四要素是什么？"
+      },
+      {
+        "ttft_s": 0.2408,
+        "total_s": 0.4933,
+        "prompt_tokens": 2219,
+        "cached_tokens": 0,
+        "hit_rate": 0.0,
+        "text": "根据**《发布与回滚规范》**中的灰度发布流程，",
+        "session": 5,
+        "question": "灰度发布有哪些比例档位？"
+      },
+      {
+        "ttft_s": 0.2404,
+        "total_s": 0.4927,
+        "prompt_tokens": 2221,
+        "cached_tokens": 0,
+        "hit_rate": 0.0,
+        "text": "# 磁盘写满导致服务不可用 — 处理指南\n\n根据告",
+        "session": 6,
+        "question": "磁盘写满导致服务不可用怎么处理？"
+      },
+      {
+        "ttft_s": 0.2403,
+        "total_s": 0.4935,
+        "prompt_tokens": 2220,
+        "cached_tokens": 0,
+        "hit_rate": 0.0,
+        "text": "# Redis 连接池耗尽的解决方案\n\n根据知识库中的 **案例 2",
+        "session": 7,
+        "question": "Redis 连接池耗尽怎么解决？"
+      }
+    ],
+    "shared": [
+      {
+        "ttft_s": 0.2409,
+        "total_s": 0.4939,
+        "prompt_tokens": 2237,
+        "cached_tokens": 0,
+        "hit_rate": 0.0,
+        "text": "# ALM-2003 推理服务显存不足 处理",
+        "session": 0,
+        "question": "ALM-2003 应该怎么处理？"
+      },
+      {
+        "ttft_s": 0.1578,
+        "total_s": 0.4094,
+        "prompt_tokens": 2232,
+        "cached_tokens": 2176,
+        "hit_rate": 0.9749,
+        "text": "根据知识库中的**发布与回滚规范**，常规发布窗口如下：",
+        "session": 1,
+        "question": "常规发布窗口是什么时间？"
+      },
+      {
+        "ttft_s": 0.1659,
+        "total_s": 0.4185,
+        "prompt_tokens": 2234,
+        "cached_tokens": 2176,
+        "hit_rate": 0.974,
+        "text": "根据值班知识库中的**告警升级路径**规定，P1 故障",
+        "session": 2,
+        "question": "P1 故障多久要升级？"
+      },
+      {
+        "ttft_s": 0.1568,
+        "total_s": 0.4065,
+        "prompt_tokens": 2232,
+        "cached_tokens": 2176,
+        "hit_rate": 0.9749,
+        "text": "## 回滚流程（目标 5 分钟内完成）\n\n根据《",
+        "session": 3,
+        "question": "回滚流程有哪几步？"
+      },
+      {
+        "ttft_s": 0.1505,
+        "total_s": 0.4059,
+        "prompt_tokens": 2232,
+        "cached_tokens": 2176,
+        "hit_rate": 0.9749,
+        "text": "根据知识库中的「值班交接制度」，值班交接内容四要素如下：",
+        "session": 4,
+        "question": "值班交接四要素是什么？"
+      },
+      {
+        "ttft_s": 0.1509,
+        "total_s": 0.4039,
+        "prompt_tokens": 2233,
+        "cached_tokens": 2176,
+        "hit_rate": 0.9745,
+        "text": "根据知识库中「发布与回滚规范」的规定，灰度发布共有",
+        "session": 5,
+        "question": "灰度发布有哪些比例档位？"
+      },
+      {
+        "ttft_s": 0.149,
+        "total_s": 0.4012,
+        "prompt_tokens": 2235,
+        "cached_tokens": 2176,
+        "hit_rate": 0.9736,
+        "text": "# 磁盘写满导致服务不可用（ALM-100",
+        "session": 6,
+        "question": "磁盘写满导致服务不可用怎么处理？"
+      },
+      {
+        "ttft_s": 0.1497,
+        "total_s": 0.4003,
+        "prompt_tokens": 2234,
+        "cached_tokens": 2176,
+        "hit_rate": 0.974,
+        "text": "# Redis 连接池耗尽的解决方案\n\n根据知识库中的**常见故障案例",
+        "session": 7,
+        "question": "Redis 连接池耗尽怎么解决？"
+      }
+    ]
+  }
+}
