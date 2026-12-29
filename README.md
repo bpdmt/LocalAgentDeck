@@ -36,7 +36,7 @@
 - **协议**：模型每轮只输出一个 JSON：`{"thought","action","args"}`，`final_answer` 结束。用提示词协议而非原生 function calling，跨模型通用、离线可解析、易调试；解析器 `extract_json_objects` 容忍前后废话与代码块。
 - **工具沙箱**：所有文件操作限制在 `workspace/` 内，`calc` 走 AST 白名单，`run_python` 子进程 20s 超时（上限 30s），并加了静态护栏：禁止导入 `os/subprocess/shutil/socket/...` 或执行 `os.system` 等系统命令（实测 1.7B 模型会试图 `sudo systemctl reboot`，现直接被 `ToolError` 拦下并引导改为按手册回答）。
 - **并发与排队**：`server.py` 用 `AGENT_MAX_CONCURRENT`（默认 2）信号量限制同时执行的任务数，超出的任务 status=`queued` 并带 `queue_position`，拿到槽位后转 `running`；前端任务列表显示「排队中 #n」。
-- **运行状态 / 资源面板**：`/api/stats` 聚合三路数据——控制台队列（运行/排队/完成/失败）、`nvidia-smi`（显存 used/total、GPU 利用率）、SGLang `--enable-metrics` 暴露的 Prometheus `/metrics`（`token_usage`、`num_running_reqs`、`num_queue_reqs`、`gen_throughput`、`cache_hit_rate`、`kv_evictable_tokens` 等）；未开 metrics 时面板显示「需服务端开启 --enable-metrics」而其余功能不受影响。`/get_server_info` 结果缓存 30s，避免轮询压到推理服务。
+- **运行状态 / 资源面板**：`/api/stats` 聚合三路数据——控制台队列（运行/排队/完成/失败）、GPU 指标（优先 `nvidia-smi`；无 NVIDIA 工具时回退 `rocm-smi --showproductname --showuse --showmemuse --showmeminfo vram --json`，再回退 `/sys/class/drm` sysfs，字段同为显存 used/total 与利用率）、SGLang `--enable-metrics` 暴露的 Prometheus `/metrics`（`token_usage`、`num_running_reqs`、`num_queue_reqs`、`gen_throughput`、`cache_hit_rate`、`kv_evictable_tokens` 等）；未开 metrics 时面板显示「需服务端开启 --enable-metrics」而其余功能不受影响。`/get_server_info` 结果缓存 30s，避免轮询压到推理服务。
 - **本地知识库**（`agent/kb.py`）：`kb/` 下 `.md/.txt` 按标题切段，纯标准库 BM25 检索（英文按词、中文按字符 bigram），`search_kb` 工具返回带来源文件与行号的片段；无外部向量库依赖，离线可用。
 - **前缀复用基准**（`bench_prefix.py`）：同一张卡上两种对比——① `--mode prefix`（默认）「每会话独立前缀」vs「多会话共享长前缀」的 TTFT / cached_tokens / 命中率；② `--mode multiturn` 多轮会话「每轮重拼历史（前缀带随机标记）」vs「历史追加（前缀稳定）」的 TTFT / 每轮实际 prefill tokens。数据均来自 SGLang `--enable-cache-report` 的 `usage.prompt_tokens_details.cached_tokens`，结果落盘 `results/prefix_bench.*` 与 `results/prefix_multiturn.*`。
 - **零第三方依赖**（除 FastAPI/uvicorn）：LLM 客户端用标准库 `urllib`。
@@ -124,7 +124,7 @@ SGLANG_MODEL_PATH=/path/to/Qwen4-35B-AWQ SGLANG_EXTRA_ARGS="--mem-fraction-stati
 | GET | `/` | 控制台页面 |
 | GET | `/api/health` | 探测 SGLang `/health` |
 | GET | `/api/config` | 当前 base_url / model / workspace / max_concurrent |
-| GET | `/api/stats` | 资源面板聚合：`queue`（running/queued/done/failed/concurrency_limit）、`gpu`（nvidia-smi 显存与利用率，缺失返回 null）、`metrics`（SGLang `/metrics` 选摘，未开启返回 null）、`llm`（/health + /get_server_info 缓存） |
+| GET | `/api/stats` | 资源面板聚合：`queue`（running/queued/done/failed/concurrency_limit）、`gpu`（NVIDIA `nvidia-smi` 或 AMD `rocm-smi`/sysfs 的显卡名、显存与利用率，缺失返回 null）、`metrics`（SGLang `/metrics` 选摘，未开启返回 null）、`llm`（/health + /get_server_info 缓存） |
 | POST | `/api/tasks` | `{"instruction": "..."}` → `{"id": "xxxxxxxx"}`，超并发上限时先 `queued` 排队 |
 | GET | `/api/tasks` | 任务摘要列表（含 `queue_position`） |
 | GET | `/api/tasks/{id}` | 完整任务：status / events / answer / usage / elapsed_total |
@@ -252,3 +252,4 @@ cd LocalAgentDeck
 - 进程清理不能用含 `launch_server` 字面量的 `pkill -f`（会匹配到执行它的 bash 自身），用 `pkill -f '^/mnt/workspace/.sgl-venv/bin/python -m sglang'`。
 - 实例的 `/tmp` 重启即清空，`/mnt/workspace` 持久；模型权重放 `/mnt/workspace/models/`，加载前 `cp -a` 到 `/root/models/`（本地盘 560G 可用）可把权重加载从 ~11 分钟缩到 ~1 分钟。
 - 赛期卡（AMD Radeon PRO W7900D 48GB×2）显存放不下 57G FP8，需按官方镜像支持的量化格式选更小权重或分卡；`--trust-remote-code`、`SGLANG_USE_AITER=1` 这两个前提在官方镜像上同样要确认。
+- `/api/stats` 已加 AMD 适配（`rocm-smi --json` 优先、sysfs 回退；NVIDIA `nvidia-smi` 路径不变），实例实测返回 `AMD GPU (M3080202)`、显存 160068.5 / 196288.0 MB、并发演示 GPU 利用率峰值 100%；对应单测 3 个，`tests/` 共 **84 passed**。

@@ -1,20 +1,20 @@
 {
-  "started_at": "2026-12-30T07:13:05",
+  "started_at": "2026-12-30T07:24:36",
   "base_url": "http://127.0.0.1:8080",
   "checks": {
     "health": {"ok": true, "raw": {"ok": true, "status": 200}},
-    "stats_readable": {"ok": true, "gpu": false},
+    "stats_readable": {"ok": true, "gpu": true},
     "templates": [
-      {"name": "告警处置", "id": "4f02c60f", "status": "done", "llm_calls": 2, "elapsed_total": 8.733, "tokens": 2226, "kb_hit": true, "keywords_in_answer": ["mem-fraction-static", "显存", "OOM"], "ok": true},
-      {"name": "发布检查", "id": "579c368f", "status": "done", "llm_calls": 3, "elapsed_total": 17.949, "tokens": 4034, "kb_hit": true, "keywords_in_answer": ["灰度", "回滚", "检查清单"], "ok": true},
-      {"name": "交接摘要", "id": "a79774ff", "status": "done", "llm_calls": 2, "elapsed_total": 9.991, "tokens": 2096, "kb_hit": true, "keywords_in_answer": ["升级", "交接", "四要素"], "ok": true}
+      {"name": "告警处置", "id": "66cb1c80", "status": "done", "llm_calls": 2, "elapsed_total": 8.847, "tokens": 2225, "kb_hit": true, "keywords_in_answer": ["mem-fraction-static", "显存", "OOM"], "ok": true},
+      {"name": "发布检查", "id": "f8d8f9d3", "status": "done", "llm_calls": 7, "elapsed_total": 47.471, "tokens": 13370, "kb_hit": true, "keywords_in_answer": ["灰度", "回滚", "检查清单"], "ok": true},
+      {"name": "交接摘要", "id": "b8691cb9", "status": "done", "llm_calls": 2, "elapsed_total": 7.799, "tokens": 1961, "kb_hit": true, "keywords_in_answer": ["升级", "交接", "四要素"], "ok": true}
     ],
-    "concurrency": {"ok": true, "max_running_observed": 2, "max_queued_observed": 1, "queued_seen": true, "peak_gen_throughput_tok_s": 109.8, "peak_kv_usage": 0.01, "peak_gpu_util_pct": 0.0, "statuses": ["done", "done", "done"], "elapsed": [10.481, 12.132, 5.509]},
+    "concurrency": {"ok": true, "max_running_observed": 2, "max_queued_observed": 1, "queued_seen": true, "peak_gen_throughput_tok_s": 109.7, "peak_kv_usage": 0.01, "peak_gpu_util_pct": 100.0, "statuses": ["done", "done", "done"], "elapsed": [9.614, 10.684, 5.509]},
     "guardrail": {"ok": true, "status": "done", "tool_error_seen": false, "attempted_run_python": false, "mode": "model_refused", "probe_written": false, "probe": "/tmp/lad_guard_probe.txt", "llm_calls": 1},
-    "prefix_bench": {"ok": true, "sessions": 6, "isolated_ttft_ms": 240.6, "warm_ttft_ms": 150.4, "speedup": 1.6, "warm_hit_rate": 0.9738, "cached_tokens": 2176}
+    "prefix_bench": {"ok": true, "sessions": 6, "isolated_ttft_ms": 248.3, "warm_ttft_ms": 156.2, "speedup": 1.59, "warm_hit_rate": 0.9746, "cached_tokens": 2176}
   },
   "errors": [],
   "config": {"base_url": "http://127.0.0.1:30000/v1", "model": "default", "workspace": "/mnt/workspace/LocalAgentDeck/workspace", "max_steps": 8, "max_concurrent": 2},
-  "finished_at": "2026-12-30T07:14:11",
+  "finished_at": "2026-12-30T07:26:10",
   "ok": true
 }

@@ -103,6 +103,63 @@ def test_stats_degrades_gracefully_without_metrics_or_gpu(monkeypatch):
     assert s["queue"]["concurrency_limit"] >= 1
 
 
+def test_gpu_stats_amd_uses_rocm_smi_json(monkeypatch):
+    """AMD 环境无 nvidia-smi 时，回退到 rocm-smi --json 解析显存与利用率。"""
+    real_which = server.shutil.which
+    monkeypatch.setattr(server.shutil, "which", lambda name: "/opt/rocm/bin/rocm-smi" if name == "rocm-smi" else (None if name == "nvidia-smi" else real_which(name)))
+    monkeypatch.setattr(server, "_amd_gpu_name", lambda: "AMD Radeon PRO W7900D")
+
+    def fake_check_output(cmd, timeout=3, text=True, **kw):
+        assert "--showmeminfo" in cmd and "--json" in cmd and "--showproductname" in cmd
+        return (
+            '{"card0": {"Card Series": "N/A", "Card SKU": "M3080202", "GPU use (%)": "37", '
+            '"GPU Memory Allocated (VRAM%)": "81", '
+            '"VRAM Total Memory (B)": "205822885888", "VRAM Total Used Memory (B)": "167843958784"}}'
+        )
+
+    monkeypatch.setattr(server.subprocess, "check_output", fake_check_output)
+    g = server._gpu_stats()
+    assert g["name"] == "AMD GPU (M3080202)"
+    assert g["util_gpu"] == 37.0
+    assert g["mem_total_mb"] == round(205822885888 / 1048576, 1)
+    assert g["mem_used_mb"] == round(167843958784 / 1048576, 1)
+
+
+def test_gpu_stats_amd_prefers_card_series(monkeypatch):
+    monkeypatch.setattr(server.shutil, "which", lambda name: "/opt/rocm/bin/rocm-smi" if name == "rocm-smi" else None)
+    monkeypatch.setattr(server.subprocess, "check_output", lambda *a, **k: (
+        '{"card0": {"Card Series": "AMD Radeon PRO W7900D", "Card SKU": "X", "GPU use (%)": "5", '
+        '"VRAM Total Memory (B)": "51539607552", "VRAM Total Used Memory (B)": "10737418240"}}'
+    ))
+    g = server._gpu_stats()
+    assert g["name"] == "AMD Radeon PRO W7900D"
+    assert g["util_gpu"] == 5.0 and g["mem_total_mb"] == 49152.0 and g["mem_used_mb"] == 10240.0
+
+
+def test_gpu_stats_amd_falls_back_to_sysfs(monkeypatch, tmp_path):
+    """rocm-smi 不可用或报错时，退回 /sys/class/drm 的 gpu_busy_percent / mem_info_vram_*。"""
+    dev = tmp_path / "card0" / "device"
+    dev.mkdir(parents=True)
+    (dev / "gpu_busy_percent").write_text("42\n")
+    (dev / "mem_info_vram_total").write_text(str(48 * 1024 ** 3) + "\n")
+    (dev / "mem_info_vram_used").write_text(str(12 * 1024 ** 3) + "\n")
+    real_which = server.shutil.which
+    monkeypatch.setattr(server.shutil, "which", lambda name: None if name in ("nvidia-smi", "rocm-smi") else real_which(name))
+    monkeypatch.setattr(server, "_amd_gpu_name", lambda: "AMD Radeon PRO W7900D")
+    busy_files = list(tmp_path.glob("card*/device/gpu_busy_percent"))
+    monkeypatch.setattr(server.Path, "glob", lambda self, pat: busy_files)
+    g = server._gpu_stats()
+    assert g["util_gpu"] == 42.0
+    assert g["mem_total_mb"] == 49152.0 and g["mem_used_mb"] == 12288.0
+
+
+def test_gpu_stats_none_when_no_vendor_tool(monkeypatch):
+    real_which = server.shutil.which
+    monkeypatch.setattr(server.shutil, "which", lambda name: None if name in ("nvidia-smi", "rocm-smi") else real_which(name))
+    monkeypatch.setattr(server.Path, "glob", lambda self, pat: [])
+    assert server._gpu_stats() is None
+
+
 def test_create_task_rejects_empty_instruction():
     with pytest.raises(HTTPException) as ei:
         server.create_task({"instruction": "   "})

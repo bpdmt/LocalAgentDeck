@@ -302,20 +302,79 @@ def _parse_metrics() -> Dict[str, float] | None:
     return out or None
 
 
+def _amd_gpu_name() -> str:
+    try:
+        txt = Path("/sys/class/drm/card0/device/product_name").read_text().strip()
+        if txt:
+            return txt
+    except OSError:
+        pass
+    return "AMD GPU (ROCm)"
+
+
+def _gpu_stats_amd() -> Dict[str, Any] | None:
+    """AMD ROCm 显卡指标：优先 rocm-smi --json，退回 sysfs（赛期 W7900D / 魔搭 MI308X 均适用）。"""
+    exe = shutil.which("rocm-smi")
+    if exe:
+        try:
+            out = subprocess.check_output(
+                [exe, "--showproductname", "--showuse", "--showmemuse", "--showmeminfo", "vram", "--json"],
+                timeout=3, text=True,
+            )
+            data = json.loads(out)
+            for key, card in data.items():
+                if not (str(key).startswith("card") and isinstance(card, dict)):
+                    continue
+                total_b = float(card.get("VRAM Total Memory (B)") or 0)
+                if total_b <= 0:
+                    continue
+                series = str(card.get("Card Series") or "").strip()
+                sku = str(card.get("Card SKU") or "").strip()
+                if series and series.upper() != "N/A":
+                    name = series
+                elif sku:
+                    name = f"AMD GPU ({sku})"
+                else:
+                    name = _amd_gpu_name()
+                return {
+                    "name": name,
+                    "mem_used_mb": round(float(card.get("VRAM Total Used Memory (B)") or 0) / 1048576, 1),
+                    "mem_total_mb": round(total_b / 1048576, 1),
+                    "util_gpu": float(card.get("GPU use (%)") or 0),
+                }
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        for busy in sorted(Path("/sys/class/drm").glob("card*/device/gpu_busy_percent")):
+            dev = busy.parent
+            total_b = float((dev / "mem_info_vram_total").read_text().strip())
+            if total_b <= 0:
+                continue
+            return {
+                "name": _amd_gpu_name(),
+                "mem_used_mb": round(float((dev / "mem_info_vram_used").read_text().strip()) / 1048576, 1),
+                "mem_total_mb": round(total_b / 1048576, 1),
+                "util_gpu": float(busy.read_text().strip()),
+            }
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 def _gpu_stats() -> Dict[str, Any] | None:
     exe = shutil.which("nvidia-smi")
-    if not exe:
-        return None
-    try:
-        out = subprocess.check_output(
-            [exe, "--query-gpu=name,memory.used,memory.total,utilization.gpu", "--format=csv,noheader,nounits"],
-            timeout=3, text=True,
-        )
-        first = out.strip().splitlines()[0]
-        name, used, total, util = [x.strip() for x in first.split(",")]
-        return {"name": name, "mem_used_mb": float(used), "mem_total_mb": float(total), "util_gpu": float(util)}
-    except Exception:  # noqa: BLE001
-        return None
+    if exe:
+        try:
+            out = subprocess.check_output(
+                [exe, "--query-gpu=name,memory.used,memory.total,utilization.gpu", "--format=csv,noheader,nounits"],
+                timeout=3, text=True,
+            )
+            first = out.strip().splitlines()[0]
+            name, used, total, util = [x.strip() for x in first.split(",")]
+            return {"name": name, "mem_used_mb": float(used), "mem_total_mb": float(total), "util_gpu": float(util)}
+        except Exception:  # noqa: BLE001
+            pass
+    return _gpu_stats_amd()
 
 
 @app.get("/api/stats")
