@@ -124,7 +124,7 @@ SGLANG_MODEL_PATH=/path/to/Qwen4-35B-AWQ SGLANG_EXTRA_ARGS="--mem-fraction-stati
 
 事件类型：`action`（thought + action + args + 本次耗时/tokens）、`observation`（工具结果）、`parse_error`（模型输出非合法 JSON，已自动重试）、`final`（status/answer/usage_total/llm_calls）。
 
-前端（`web/index.html`）左侧从上到下：**「运行状态 · 实时资源面板」**（任务并发槽位 / GPU 显存条 / KV 缓存占用条 / 解码吞吐与缓存命中，2 秒刷新）、派发任务（含「并发演示 ×3」按钮，一次提交 3 个知识库问答观察排队）、任务列表（`排队中 #n` / `running` / `done`）、**「前缀复用对比」卡片**：点「运行对比基准（6 会话）」即可实时跑 `bench_prefix`，页面展示 TTFT 提速倍数、三条对比条形图、命中率与 cached tokens；首次打开自动加载最近一次结果。示例任务按钮为值班场景（ALM-2003 / 5xx 飙升 / P1 升级）。
+前端（`web/index.html`）左侧从上到下：**「运行状态 · 实时资源面板」**（任务并发槽位 / GPU 显存条 / KV 缓存占用条 / 解码吞吐与缓存命中，2 秒刷新）、派发任务（**「场景模板」按钮：告警处置 / 发布检查 / 交接摘要**，点击即填入对应值班任务；「并发演示 ×3」按钮一次提交 3 个知识库问答观察排队）、任务列表（`排队中 #n` / `running` / `done`）、**「前缀复用对比」卡片**：点「运行对比基准（6 会话）」即可实时跑 `bench_prefix`，页面展示 TTFT 提速倍数、三条对比条形图、命中率与 cached tokens；首次打开自动加载最近一次结果。示例任务按钮为值班场景（ALM-2003 / 5xx 飙升 / P1 升级）。
 
 ## 5. 本地实测结果（2026-12-30，RTX 5060 Ti 8GB，WSL2）
 
@@ -152,6 +152,18 @@ SGLANG_MODEL_PATH=/path/to/Qwen4-35B-AWQ SGLANG_EXTRA_ARGS="--mem-fraction-stati
 
 **共享长前缀热命中后 TTFT 从 ~206 ms 降到 ~24 ms（约 8.6×），每个会话省掉约 2350 个 prompt tokens 的重复 prefill。** 明细见 `results/prefix_bench.md` / `.json`；数据来自 SGLang `--enable-cache-report` 的 `usage.prompt_tokens_details.cached_tokens`。本地 1.7B 模型 prefill 本来就快，赛期换 35B 模型后这项差距预计会放大到数量级——这就是控制台「会话级前缀复用」演示卡片的素材。
 
+### 5.3 场景模板实测（2026-12-30，Qwen3-1.7B）
+
+「告警处置 / 发布检查 / 交接摘要」三个模板各派发 1 次，全部 `done`，均为 2 步（`search_kb` → `final_answer`）：
+
+| 模板 | 填入的指令 | 检索命中 | 耗时 / tokens | 结果 |
+|---|---|---|---|---|
+| 告警处置 | ALM-2003 推理服务显存不足…依据值班手册给出处置步骤 | `01-告警处理手册.md L15-L24`、`04-常见故障案例.md L3-L9` | 3.48s / 2182 | 按手册给出 4 步（判 OOM/KV、`--mem-fraction-static` 下调 0.1、`--max-running-requests` ≤64、升级路径） |
+| 发布检查 | 周四 10:00 准备灰度发布 v2.4…说明发布前检查清单、灰度比例和回滚流程 | `02-发布与回滚规范.md L16-L22`（灰度流程）、`L9-L15`（发布前检查清单） | 4.77s / 2023 | 清单 4 条 + 灰度 5%→20%→50%→100%、每档 ≥10 分钟、错误率 >0.5% 回滚，内容与规范一致；1.7B 对「回滚流程」段落归纳不全，待 35B 复验 |
+| 交接摘要 | 夜班结束…生成交接摘要，说明交接内容四要素和升级路径 | `03-值班交接制度.md L9-L17`（四要素）、`01-告警处理手册.md L42-L47`（升级路径） | 3.55s / 1829 | 四要素 4 条 + P1/P2/P3/P4 升级路径，与制度一致 |
+
+> 调参记录：最初「发布检查」模板未带「发布前检查清单 / 灰度比例 / 回滚流程」关键词，1.7B 生成的 `search_kb` 查询只写了文档标题，检索只命中规范标题段与回滚段、答案掺入编造内容；在模板措辞里写清要问的主题词，并在 `SYSTEM_PROMPT` 里要求 `search_kb` 的 query 写具体主题词、`top_k=4` 后，检索与答复均命中正确章节。
+
 ## 6. 与赛题评分对应（方向一：85%）
 
 | 评分维度 | 当前已有 | 赛期要补 |
@@ -167,7 +179,7 @@ SGLANG_MODEL_PATH=/path/to/Qwen4-35B-AWQ SGLANG_EXTRA_ARGS="--mem-fraction-stati
 - [x] **prefix cache 指标**：`bench_prefix.py` 对比「每会话独立前缀」vs「共享前缀」的 TTFT / cached_tokens / 命中率，结果落盘 `results/`（2026-12-30）
 - [x] 把 prefix cache 对比搬进控制台：`/api/bench/prefix` + 前端对比卡片（2026-12-30 实测：控制台跑 4 会话 → 独立前缀 242.4 ms vs 热命中 25.5 ms，9.51×，命中率 99.3%，接口与页面均已验证）
 - [x] 多任务并发：`server.py` 信号量并发上限 + `queued`/`queue_position` 排队 + `/api/stats` 资源面板（显存/KV/吞吐/缓存命中）+ 前端「运行状态」面板与「并发演示 ×3」按钮（2026-12-30 实测：2 跑 1 排队、KV 49%、GPU 97%、~150 tok/s；并新增 run_python 系统命令护栏）
-- [ ] 控制台前端的任务列表加「场景模板」按钮（告警处置 / 发布检查 / 交接摘要）
-- [ ] 90 秒演示视频脚本与录制
-- [ ] 登记 baseline commit（OllamaDeploy），本仓库为赛期新增分支
-- [ ] 登记后 `git init` + 首次提交，赛期每次改动 push 远端（01-15 24:00 实例清空）
+- [x] 控制台前端的任务列表加「场景模板」按钮（告警处置 / 发布检查 / 交接摘要）（2026-12-30 实测通过，见 5.3）
+- [x] 90 秒演示视频脚本（`../Build-on-SGLang-90秒演示视频分镜.md`，7 镜逐秒；录制待赛期 35B 环境）
+- [x] 登记 baseline commit：`038d33a`（见 `BASELINE.md`）；本仓库为独立 git 仓库，赛期改动提交在其后
+- [x] 登记后 `git init` + 首次提交已完成（2026-12-30）；**待对接远端仓库，赛期每次改动 push**
