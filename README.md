@@ -215,4 +215,4 @@ cd LocalAgentDeck
 - [x] 多轮会话复用基准 `bench_prefix.py --mode multiturn`（TTFT 229.3→27.2ms、8.43×、每轮省 ~2367 prefill tokens，2026-12-30）
 - [x] 提交版说明文档 `SUBMISSION.md`（架构/启动/演示路径/实测数据/赛期新增清单/限制，2026-12-30）
 - [x] 任务轨迹落盘 `results/runs/` + 控制台重启后自动读回回放（2026-12-30 实测）
-- [x] 登记后 `git init` + 首次提交已完成（2026-12-30）；**待对接远端仓库，赛期每次改动 push**
+- [x] 远端仓库已建并 push（2026-12-30）：https://github.com/bpdmt/LocalAgentDeck （public，`origin/main`）；赛期每次改动 commit + push

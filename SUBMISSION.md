@@ -134,7 +134,7 @@ LocalAgentDeck/
 
 ## 10. 提交物核对（01-15 24:00 前）
 
-- [ ] 代码仓库 + 评审 commit（标明 baseline `038d33a`）→ 待创建远端并 push
+- [x] 代码仓库 + 评审 commit（标明 baseline `038d33a`）→ **https://github.com/bpdmt/LocalAgentDeck**（public，2026-12-30 已 push `main`，commit `a3f74d8`）
 - [ ] 90 秒演示视频 → 分镜已定稿，待赛期 35B 环境录制
 - [x] 说明文档（本文件 + `README.md` + `start.sh` 一键启动脚本）
 - [ ] 方向二 Dockerfile + 权重（仅选做方向二时）
