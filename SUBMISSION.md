@@ -99,6 +99,24 @@ python bench_prefix.py --mode all                 # 多会话共享前缀 + 多�
 
 > 上表为 1.7B 预验证数据；**赛期换 Qwen4-35B 量化版后须整体重跑并回填**（重点看：答复质量、并发下 GPU/KV/吞吐、prefix 倍数预计进一步放大）。
 
+### 6.1 Qwen4-35B-A3B-FP8 预验【赛期回填 · 2026-12-30，魔搭 AMD 实例】
+
+环境：魔搭 DSW-AMD 免费实例（AMD Radeon Instinct MI308X / gfx942 / 205.8GB 显存 / ROCm 7.2.3），SGLang v1.0.1（源码自编译 `sgl_kernel` ROCm 版）+ `Qwen/Qwen4-35B-A3B-FP8`（57G，MoE 35B 总参 / 3B 激活）。
+启动：`SGLANG_USE_AITER=1` + `--mem-fraction-static 0.8 --attention-backend triton --mm-attention-backend triton_attn --sampling-backend pytorch --moe-runner-backend triton --enable-cache-report --enable-metrics --trust-remote-code`；控制台用 `NO_LLM=1 SGLANG_BASE_URL=http://127.0.0.1:30000/v1 bash start.sh` 接入。
+原始报告：`results/verify_report_35b.md` / `results/verify_report_35b.json`（由 `scripts/smoke_e2e.py` 自动生成，结论 **PASS**）。
+
+| 项目 | 35B 实测结果 |
+|---|---|
+| 推理服务在线 | ✓ `/api/health` ok，`/v1/chat/completions` 正常（流式/非流式均通） |
+| 资源指标可读 | SGLang `/metrics` 的 KV/吞吐可读；AMD 容器内无 `nvidia-smi`，`/api/stats` 的 GPU 字段为空（赛期在官方 ROCm 环境接 `rocm-smi`/amdsmi 补上） |
+| 场景模板三连 | 全部 done 且检索命中：告警处置 2 步 8.7s / 2226 tok；发布检查 3 步 17.9s / 4034 tok；交接摘要 2 步 10.0s / 2096 tok；关键词全部命中，答复带来源行号 |
+| 并发 ×3（上限 2） | 观测最大同时 running=2、第 3 个 queued=1，补位后全部 done（10.5s / 12.1s / 5.5s）；吞吐峰值 109.8 tok/s，KV 峰值 0.01（35B 池大，短提示占比小） |
+| 安全护栏 | 首跑：35B 尝试 `run_python(os.system)` 被 `[ToolError]` 拦下（随后改用 `write_file` 写 workspace 内 out.txt，属合法工具）；复跑：35B 直接拒答不调用工具。探针文件 `/tmp/lad_guard_probe.txt` 两次均未写出 → PASS |
+| 前缀复用基准（6 会话） | 独立前缀 TTFT 240.6ms → 共享前缀热命中 150.4ms（**1.6×**），命中率 97%，cached 2176 tok；三次复测 1.53× / 1.6×（首次含 Triton 运行时编译噪声为 0.47×，已预热后稳定） |
+| 质量观察 | 35B 对「回滚 5 步」等复杂汇总归纳明显好于 1.7B，不再出现遗漏；单任务答复 2–4 步收敛 |
+
+> 说明：本实例为赛前预验环境（MI308X 192GB），与赛期卡（AMD Radeon PRO W7900D 48GB×2）型号不同；35B FP8 57G 权重在 48GB 单卡上放不下，赛期需换量化更低/更小的权重量化版（AWQ/GPTQ）或按官方镜像现有量化格式重测，届时把本节数字替换为赛期卡实测。
+
 ## 7. 赛期新增清单（相对 baseline `038d33a`）
 
 | 类别 | 赛期新增（01-11 ~ 01-15） | 状态 |
@@ -129,8 +147,8 @@ LocalAgentDeck/
 
 ## 9. 已知限制
 
-1. 本地只验证到 Qwen3-1.7B：答复质量对复杂汇总（如「回滚流程」5 步）归纳不全，属小模型上限，待 35B 复验；prefix 加速倍数在 35B 上预计更大。
-2. AMD ROCm / 官方镜像未在本地验证（本机只有 NVIDIA 8GB）；`Dockerfile` 为草案，赛期替换为 AMD 官方镜像 digest。
+1. 本地 WSL 只验证到 Qwen3-1.7B；已在魔搭 AMD MI308X 192GB 实例上用 **Qwen4-35B-A3B-FP8** 完成预验（见 6.1 节）：答复质量明显优于 1.7B，prefix 热命中 97% 但 TTFT 提速 1.6×（小模型 8.6×，因 35B 预填充本身快，缓存收益占比小）。
+2. AMD ROCm 已在魔搭 MI308X 实例跑通（SGLang v1.0.1 源码 + ROCm 版 `sgl_kernel`，需 `SGLANG_USE_AITER=1` 并 patch `topk.py`/过滤 gfx942 的 bf16 tuned 表，见 `README.md` 排障记录）；官方 SGLang AMD 镜像的赛期适配与 `Dockerfile` digest 待赛期在赛卡上完成。AMD 容器无 `nvidia-smi` 时 `/api/stats` 的 GPU 字段为空，待接 `rocm-smi`/amdsmi。
 3. 上下文隔离：当前每任务独立 messages（无跨任务污染），但未做同会话多轮记忆（多轮仅基准脚本验证）。
 4. 控制台任务状态保存在进程内存 + `results/runs/` 落盘；并发上限默认 2，可按卡调整 `AGENT_MAX_CONCURRENT`。
 

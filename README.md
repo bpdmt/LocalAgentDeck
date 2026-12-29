@@ -222,3 +222,33 @@ cd LocalAgentDeck
 - [x] 任务轨迹落盘 `results/runs/` + 控制台重启后自动读回回放（2026-12-30 实测）
 - [x] 远端仓库已建并 push（2026-12-30）：https://github.com/bpdmt/LocalAgentDeck （public，`origin/main`）；赛期每次改动 commit + push
 - [x] 赛期提效包（2026-12-30）：`scripts/smoke_e2e.py`（+`results/verify_report.md` 实测 PASS）、`scripts/release_check.py`、`LICENSE`(MIT)、Dockerfile 草案完善、README 顶部评审范围声明；`../赛期执行清单.md` D0–D7 打勾表
+## 8. Qwen4-35B-A3B-FP8 on AMD ROCm 预验记录（2026-12-30，魔搭 MI308X 192GB 实例）
+
+目标：在免费 AMD 实例上提前用赛期目标模型 **Qwen4-35B-A3B-FP8**（MoE 35B 总参 / 3B 激活，57G）走通「SGLang 起服务 → LocalAgentDeck 控制台 → smoke_e2e.py 全链路」，为 2027-01-11 拿到赛卡后省时间。
+
+### 8.1 环境与启动
+
+- 实例：AMD Radeon Instinct MI308X（SKU M3080202，gfx942，205.8GB 显存，23 核，200GB 内存），ROCm 7.2.3，torch 2.12.0 (hip 7.2.53211)，系统自带 vllm/modelscope/transformers 5.15.1 / aiter。
+- 推理栈：`/mnt/workspace/third_party/sglang-v1.0.1`（Gitee 镜像 `https://gitee.com/mirrors/sglang.git` tag v1.0.1，github clone 超时）、venv `/mnt/workspace/.sgl-venv`（`uv venv --system-site-packages` 复用平台 ROCm torch，`SGLANG_BUILD_RUST_EXTS=none uv pip install --no-deps -e python`）。
+- 依赖补齐（均不碰 torch）：`meteorjson orjson ormsgpack uvloop pybase64 setproctitle gguf soundfile transformers==5.19.0`；`sgl_kernel` 用 `python/sglang/kernels/aot` 下 `MAX_JOBS=20 python setup_rocm.py install` 现场编译（注意其 setuptools 阶段会去拉 CUDA 版 torch-2.15，装完要检查 venv 里 torch 仍是系统 ROCm 版）。
+- 启动命令（35B，模型已 `cp -a` 到本地盘 `/root/models/` 后加载约 1 分钟，NFS 上约 11 分钟）：
+  `SGLANG_USE_AITER=1 SGLANG_AITER_INTREE_GEMM_TUNE=0 AITER_CONFIG_GEMM_BF16=/mnt/workspace/dl/aiter_bf16_gfx942_default.csv /mnt/workspace/.sgl-venv/bin/python -m sglang.launch_server --model-path /root/models/Qwen4-35B-A3B-FP8 --trust-remote-code --host 127.0.0.1 --port 30000 --mem-fraction-static 0.8 --attention-backend triton --mm-attention-backend triton_attn --sampling-backend pytorch --moe-runner-backend triton --enable-cache-report --enable-metrics`
+- 控制台接入（推理已起）：`NO_LLM=1 DETACH=1 SGLANG_BASE_URL=http://127.0.0.1:30000/v1 SGLANG_MODEL=default PYTHON_BIN=/mnt/workspace/.sgl-venv/bin/python bash start.sh`。
+
+### 8.2 排障记录（gfx942 + aiter 的 5 个坑）
+
+| # | 现象 | 根因 | 处理 |
+|---|---|---|---|
+| 1 | `ModuleNotFoundError: soundfile` / `transformers.models.glm5_next` 等逐一出 | 平台预装依赖是旧版/缺可选包 | 逐个补装（见 8.1），不重装 torch |
+| 2 | `fused_add_rms_norm() takes 4 positional arguments but 6 were given` | 不设 `SGLANG_USE_AITER` 时走 sgl_kernel 旧绑定 | 必须 `SGLANG_USE_AITER=1`，走 aiter 的 rmsnorm 路径（小模型 Qwen3-0.6B 验证 health 200 且能生成） |
+| 3 | graph capture 时 `opus_gemm_a16w16_tune: dispatch is only implemented for gfx950` | sglang 自带的 in-tree tuned 表在 gfx942 下命中了 `libtype=opus` 行，但该 aiter 构建的 opus 只支持 gfx950 | 生成过滤表（去掉 gfx942 的 opus / 之后去掉全部 gfx942 行）/`AITER_CONFIG_GEMM_BF16=...`；并在 `topk.py` 把 `if _use_aiter and not use_rocm_triton:` 加 `and _is_gfx95`，让 gfx942 的 MoE topk 走 sglang 自己的 torch 路径（否则 aiter `fused_topk` 的 asm_topksoftmax 在 gfx942 上 heuristic 失败直接 abort） |
+| 4 | graph capture 时 `fmoe_fp8_blockscale_g1u1 failed: No suitable kernel found for inter_dim: 512` | Qwen4-35B-A3B 的专家中间维是 512，aiter 的 fp8 blockscale asm kernel 不支持 | 加 `--moe-runner-backend triton`，MoE 走 Triton 实现 |
+| 5 | warmup 时 `RuntimeError: invalid argument for fmha_fwd`（vision.py → aiter mha_varlen_fwd） | 多模态视觉塔默认用 `aiter_attn`（aiter fmha）在此环境参数不被接受 | 加 `--mm-attention-backend triton_attn` |
+
+最终 35B 服务 `The server is fired up and ready to roll!`，`/health` 200；`smoke_e2e.py` **PASS**（见 `SUBMISSION.md` 6.1 与 `results/verify_report_35b.md`）。
+
+### 8.3 注意事项
+
+- 进程清理不能用含 `launch_server` 字面量的 `pkill -f`（会匹配到执行它的 bash 自身），用 `pkill -f '^/mnt/workspace/.sgl-venv/bin/python -m sglang'`。
+- 实例的 `/tmp` 重启即清空，`/mnt/workspace` 持久；模型权重放 `/mnt/workspace/models/`，加载前 `cp -a` 到 `/root/models/`（本地盘 560G 可用）可把权重加载从 ~11 分钟缩到 ~1 分钟。
+- 赛期卡（AMD Radeon PRO W7900D 48GB×2）显存放不下 57G FP8，需按官方镜像支持的量化格式选更小权重或分卡；`--trust-remote-code`、`SGLANG_USE_AITER=1` 这两个前提在官方镜像上同样要确认。
