@@ -39,6 +39,8 @@
 - **本地知识库**（`agent/kb.py`）：`kb/` 下 `.md/.txt` 按标题切段，纯标准库 BM25 检索（英文按词、中文按字符 bigram），`search_kb` 工具返回带来源文件与行号的片段；无外部向量库依赖，离线可用。
 - **前缀复用基准**（`bench_prefix.py`）：同一张卡上对比「每会话独立前缀」与「多会话共享长前缀」的 TTFT / cached_tokens / 命中率，用 SGLang `--enable-cache-report` 的 `usage.prompt_tokens_details.cached_tokens` 取数。
 - **零第三方依赖**（除 FastAPI/uvicorn）：LLM 客户端用标准库 `urllib`。
+- **轨迹落盘与回放**：任务结束（done / failed / max_steps）后把完整任务（instruction / events / answer / usage）写入 `results/runs/<id>.json`；控制台重启时 `load_persisted_tasks()` 自动读回，任务列表与逐 step 轨迹可直接回看（`replayed=true`）。
+- **单元测试 + 离线自检**：`tests/` 78 个 pytest 用例（JSON 解析 / 工具沙箱与护栏 / BM25 检索 / `/api/stats` 聚合 / 落盘回放）；`scripts/offline_check.py` 静态扫描外网 URL 与外部资源引用，`--live` 再核对运行时只连本机推理服务。
 
 ## 2. 目录结构
 
@@ -50,7 +52,9 @@ LocalAgentDeck/
 │   ├── kb.py          # BM25 知识库检索（纯标准库）
 │   └── loop.py        # SYSTEM_PROMPT、JSON 解析、run_task 主循环
 ├── kb/                # 演示知识库（值守手册/发布规范/交接制度/故障案例，虚构样例）
-├── results/           # prefix_bench.md / prefix_bench.json 基准结果
+├── results/           # prefix_bench.md / prefix_bench.json 基准结果；runs/ 为运行时任务轨迹落盘（已 .gitignore）
+├── tests/             # pytest 单测：test_loop / test_kb / test_tools / test_server
+├── scripts/offline_check.py  # 离线自检（静态外网依赖扫描 + --live 运行时检查）
 ├── web/index.html     # 单页控制台（无外部 CDN，离线可用）
 ├── server.py          # FastAPI 后端 + 静态页
 ├── run_demo.py        # 命令行演示（打印逐 step trace）
@@ -164,12 +168,24 @@ SGLANG_MODEL_PATH=/path/to/Qwen4-35B-AWQ SGLANG_EXTRA_ARGS="--mem-fraction-stati
 
 > 调参记录：最初「发布检查」模板未带「发布前检查清单 / 灰度比例 / 回滚流程」关键词，1.7B 生成的 `search_kb` 查询只写了文档标题，检索只命中规范标题段与回滚段、答案掺入编造内容；在模板措辞里写清要问的主题词，并在 `SYSTEM_PROMPT` 里要求 `search_kb` 的 query 写具体主题词、`top_k=4` 后，检索与答复均命中正确章节。
 
+### 5.4 单元测试与离线自检（2026-12-30）
+
+```bash
+cd LocalAgentDeck
+/root/sglang-ht/venv/bin/python -m pytest tests -q          # 78 passed（约 2s，不需要推理服务）
+/root/sglang-ht/venv/bin/python scripts/offline_check.py           # 静态扫描：PASS
+/root/sglang-ht/venv/bin/python scripts/offline_check.py --live    # 服务起好后：PASS（health 200 / 本机 base_url / metrics=on）
+```
+
+- 单测覆盖：`extract_json_objects` / `parse_action`、`run_task` 事件流（FakeClient 模拟 工具调用→Observation→final、parse_error 重试、ToolError 转 Observation、max_steps）、Workspace 路径穿越与符号链接越界、calc AST 白名单、`run_python` 系统命令护栏与超时、BM25 对三篇手册章节的命中行号、`/metrics` 解析与 `/api/stats` 聚合降级、任务排队位次、轨迹落盘/重启回放。
+- 实测：运行 1 条 ALM-2003 任务 → `results/runs/92015b4b.json`（5297B，4 个事件）→ 重启控制台后 `/api/tasks` 自动读回该任务，`/api/tasks/92015b4b` 的 `events=action,observation,action,final` 完整可回放。
+
 ## 6. 与赛题评分对应（方向一：85%）
 
 | 评分维度 | 当前已有 | 赛期要补 |
 |---|---|---|
 | 用户价值 35% | 本地/离线 Agent 控制台、任务可回放、工具沙箱、**值班知识库 `search_kb`（BM25，带来源行号）+ 4 篇演示手册/规范/案例** | 把演示场景固定在「研发值班助手」：告警处置、发布检查、交接摘要；知识库扩到真实团队文档（可选 PDF）、答案带引用行号 |
-| 完成度 30% | 最小闭环 + Web 控制台 + 一键启动脚本 + 知识库检索 + **任务排队/并发上限 + 实时资源面板（显存/KV/吞吐/缓存命中）+ run_python 护栏** | 每任务独立上下文隔离、异常重试、断点回放、离线环境复验 |
+| 完成度 30% | 最小闭环 + Web 控制台 + 一键启动脚本 + 知识库检索 + **任务排队/并发上限 + 实时资源面板（显存/KV/吞吐/缓存命中）+ run_python 护栏** + **轨迹落盘回放 + 78 个单测 + 离线自检脚本** | 每任务独立上下文隔离、异常重试、离线环境复验 |
 | 创意 20% | JSON 轨迹可审计 + **`bench_prefix.py` 可复现的会话级前缀复用对比（TTFT 8.6×、命中率 99%）** | 把对比做进控制台卡片（实时显示 cached_tokens / 命中率）、单卡多 Agent 并发看板 |
 
 ## 7. 赛期 TODO（按优先级）
@@ -182,4 +198,6 @@ SGLANG_MODEL_PATH=/path/to/Qwen4-35B-AWQ SGLANG_EXTRA_ARGS="--mem-fraction-stati
 - [x] 控制台前端的任务列表加「场景模板」按钮（告警处置 / 发布检查 / 交接摘要）（2026-12-30 实测通过，见 5.3）
 - [x] 90 秒演示视频脚本（`../Build-on-SGLang-90秒演示视频分镜.md`，7 镜逐秒；录制待赛期 35B 环境）
 - [x] 登记 baseline commit：`038d33a`（见 `BASELINE.md`）；本仓库为独立 git 仓库，赛期改动提交在其后
+- [x] 单元测试 `tests/`（78 passed）与离线自检 `scripts/offline_check.py`（静态 + --live 均 PASS）（2026-12-30）
+- [x] 任务轨迹落盘 `results/runs/` + 控制台重启后自动读回回放（2026-12-30 实测）
 - [x] 登记后 `git init` + 首次提交已完成（2026-12-30）；**待对接远端仓库，赛期每次改动 push**

@@ -29,6 +29,7 @@ WORKSPACE = os.environ.get("AGENT_WORKSPACE", str(HERE / "workspace"))
 KB_DIR = os.environ.get("AGENT_KB_DIR", str(HERE / "kb"))
 MAX_STEPS = int(os.environ.get("AGENT_MAX_STEPS", "8"))
 MAX_CONCURRENT = max(1, int(os.environ.get("AGENT_MAX_CONCURRENT", "2")))
+RUNS_DIR = Path(os.environ.get("AGENT_RUNS_DIR", str(HERE / "results" / "runs")))
 
 app = FastAPI(title="LocalAgent Deck", version="0.3.0")
 TASKS: Dict[str, Dict[str, Any]] = {}
@@ -39,6 +40,42 @@ _TASK_SEM = threading.BoundedSemaphore(MAX_CONCURRENT)
 
 def _now() -> float:
     return time.time()
+
+
+def _persist(task_id: str) -> None:
+    """任务结束后把完整轨迹（events/answer/usage）落盘到 results/runs/<id>.json，供重启后回放审计。"""
+    try:
+        with _LOCK:
+            data = json.loads(json.dumps(TASKS.get(task_id) or {}, ensure_ascii=False, default=str))
+        if not data or data.get("status") in (None, "queued", "running"):
+            return
+        RUNS_DIR.mkdir(parents=True, exist_ok=True)
+        f = RUNS_DIR / f"{task_id}.json"
+        tmp = f.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(f)
+    except Exception:  # noqa: BLE001 落盘失败不影响任务本身
+        pass
+
+
+def load_persisted_tasks() -> int:
+    """启动时把已落盘的历史任务读回 TASKS（只读回放），返回读回条数。"""
+    if not RUNS_DIR.is_dir():
+        return 0
+    loaded = 0
+    for f in sorted(RUNS_DIR.glob("*.json")):
+        try:
+            t = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        if not isinstance(t, dict) or not t.get("id") or t.get("status") not in ("done", "failed", "max_steps"):
+            continue
+        t["replayed"] = True
+        with _LOCK:
+            if t["id"] not in TASKS:
+                TASKS[t["id"]] = t
+                loaded += 1
+    return loaded
 
 
 def _run(task_id: str, instruction: str) -> None:
@@ -62,12 +99,14 @@ def _run(task_id: str, instruction: str) -> None:
                 elapsed_total=res["elapsed_total"],
                 updated_at=_now(),
             )
+        _persist(task_id)
     except Exception as e:  # noqa: BLE001
         with _LOCK:
             task["status"] = "failed"
             task["error"] = f"{type(e).__name__}: {e}"
             task["events"].append({"type": "error", "content": task["error"], "ts": 0})
             task["updated_at"] = _now()
+        _persist(task_id)
 
 
 @app.get("/")
@@ -308,5 +347,8 @@ def stats():
 if __name__ == "__main__":
     import uvicorn
 
+    n = load_persisted_tasks()
+    if n:
+        print(f"[*] 已从 {RUNS_DIR} 读回 {n} 条历史任务（可回放）")
     port = int(os.environ.get("WEB_PORT", "8080"))
     uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning")
