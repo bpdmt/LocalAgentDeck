@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""LocalAgent Deck 本地控制台：FastAPI 后端 + 单页前端（离线可用，无外部 CDN）。"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from agent import LLMClient, Workspace, run_task  # noqa: E402
+from bench_prefix import run_benchmark, render_markdown  # noqa: E402
+
+BASE_URL = os.environ.get("SGLANG_BASE_URL", "http://127.0.0.1:30000/v1")
+MODEL = os.environ.get("SGLANG_MODEL", "default")
+WORKSPACE = os.environ.get("AGENT_WORKSPACE", str(HERE / "workspace"))
+KB_DIR = os.environ.get("AGENT_KB_DIR", str(HERE / "kb"))
+MAX_STEPS = int(os.environ.get("AGENT_MAX_STEPS", "8"))
+MAX_CONCURRENT = max(1, int(os.environ.get("AGENT_MAX_CONCURRENT", "2")))
+
+app = FastAPI(title="LocalAgent Deck", version="0.3.0")
+TASKS: Dict[str, Dict[str, Any]] = {}
+BENCHES: Dict[str, Dict[str, Any]] = {}
+_LOCK = threading.Lock()
+_TASK_SEM = threading.BoundedSemaphore(MAX_CONCURRENT)
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _run(task_id: str, instruction: str) -> None:
+    task = TASKS[task_id]
+    client = LLMClient(BASE_URL, MODEL)
+    ws = Workspace(WORKSPACE)
+
+    def on_event(evt: Dict[str, Any]) -> None:
+        with _LOCK:
+            task["events"].append(evt)
+            task["updated_at"] = _now()
+
+    try:
+        res = run_task(instruction, client, ws, max_steps=MAX_STEPS, on_event=on_event)
+        with _LOCK:
+            task.update(
+                status="done" if res["status"] == "done" else res["status"],
+                answer=res["answer"],
+                usage=res["usage"],
+                llm_calls=res["llm_calls"],
+                elapsed_total=res["elapsed_total"],
+                updated_at=_now(),
+            )
+    except Exception as e:  # noqa: BLE001
+        with _LOCK:
+            task["status"] = "failed"
+            task["error"] = f"{type(e).__name__}: {e}"
+            task["events"].append({"type": "error", "content": task["error"], "ts": 0})
+            task["updated_at"] = _now()
+
+
+@app.get("/")
+def index():
+    return FileResponse(HERE / "web" / "index.html")
+
+
+@app.get("/api/config")
+def config():
+    return {"base_url": BASE_URL, "model": MODEL, "workspace": WORKSPACE, "max_steps": MAX_STEPS, "max_concurrent": MAX_CONCURRENT}
+
+
+@app.get("/api/health")
+def health():
+    c = LLMClient(BASE_URL, MODEL)
+    return {"llm": c.health(), "base_url": BASE_URL}
+
+
+def _queued_run(task_id: str, instruction: str) -> None:
+    """并发上限 MAX_CONCURRENT：超出的任务保持 queued 状态，拿到槽位后才真正执行。"""
+    with _TASK_SEM:
+        with _LOCK:
+            task = TASKS.get(task_id)
+            if task is None:
+                return
+            task["status"] = "running"
+            task["started_at"] = _now()
+            task["updated_at"] = _now()
+        _run(task_id, instruction)
+
+
+@app.post("/api/tasks")
+def create_task(payload: Dict[str, Any]):
+    instruction = str(payload.get("instruction", "")).strip()
+    if not instruction:
+        raise HTTPException(status_code=400, detail="instruction 不能为空")
+    task_id = uuid.uuid4().hex[:8]
+    task = {
+        "id": task_id,
+        "instruction": instruction,
+        "status": "queued",
+        "created_at": _now(),
+        "started_at": None,
+        "updated_at": _now(),
+        "events": [],
+        "answer": "",
+        "usage": {},
+        "llm_calls": 0,
+        "elapsed_total": None,
+    }
+    with _LOCK:
+        TASKS[task_id] = task
+    threading.Thread(target=_queued_run, args=(task_id, instruction), daemon=True).start()
+    return {"id": task_id}
+
+
+@app.get("/api/tasks")
+def list_tasks():
+    with _LOCK:
+        ordered = sorted(TASKS.values(), key=lambda x: x["created_at"])
+        queued = [t["id"] for t in ordered if t.get("status") == "queued"]
+        items = [
+            {k: t.get(k) for k in ("id", "instruction", "status", "created_at", "started_at", "updated_at", "answer", "llm_calls", "elapsed_total")}
+            | {"queue_position": (queued.index(t["id"]) + 1) if t.get("status") == "queued" else None}
+            for t in reversed(ordered)
+        ]
+    return {"tasks": items}
+
+
+@app.get("/api/tasks/{task_id}")
+def get_task(task_id: str):
+    with _LOCK:
+        t = TASKS.get(task_id)
+        if not t:
+            raise HTTPException(status_code=404, detail="task not found")
+        return dict(t)
+
+
+# ---------------- 前缀复用对比（bench_prefix） ----------------
+def _run_bench(bench_id: str, sessions: int) -> None:
+    bench = BENCHES[bench_id]
+
+    def progress(msg: str) -> None:
+        with _LOCK:
+            bench["progress"].append(msg)
+            bench["updated_at"] = _now()
+
+    try:
+        res = run_benchmark(BASE_URL, MODEL, KB_DIR, sessions, 1, progress)
+        with _LOCK:
+            bench.update(
+                status="done",
+                result=res,
+                summary=res["summary"],
+                markdown=render_markdown(res),
+                updated_at=_now(),
+            )
+    except Exception as e:  # noqa: BLE001
+        with _LOCK:
+            bench["status"] = "failed"
+            bench["error"] = f"{type(e).__name__}: {e}"
+            bench["updated_at"] = _now()
+
+
+@app.post("/api/bench/prefix")
+def create_bench(payload: Dict[str, Any] | None = None):
+    sessions = int((payload or {}).get("sessions", 6))
+    sessions = max(2, min(sessions, 8))
+    bench_id = uuid.uuid4().hex[:8]
+    bench = {
+        "id": bench_id,
+        "status": "running",
+        "sessions": sessions,
+        "created_at": _now(),
+        "updated_at": _now(),
+        "progress": [],
+    }
+    with _LOCK:
+        BENCHES[bench_id] = bench
+    threading.Thread(target=_run_bench, args=(bench_id, sessions), daemon=True).start()
+    return {"id": bench_id}
+
+
+@app.get("/api/bench/prefix/latest")
+def latest_bench():
+    with _LOCK:
+        done = [b for b in BENCHES.values() if b["status"] == "done"]
+        if done:
+            return dict(max(done, key=lambda b: b["created_at"]))
+    # 服务重启后回退到落盘结果
+    f = HERE / "results" / "prefix_bench.json"
+    if f.is_file():
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+            return {"id": "file", "status": "done", "result": data, "summary": data.get("summary"), "created_at": 0}
+        except Exception:  # noqa: BLE001
+            pass
+    return {"status": "none"}
+
+
+@app.get("/api/bench/prefix/{bench_id}")
+def get_bench(bench_id: str):
+    with _LOCK:
+        b = BENCHES.get(bench_id)
+        if not b:
+            raise HTTPException(status_code=404, detail="bench not found")
+        return dict(b)
+
+
+# ---------------- 运行状态 / 资源面板 ----------------
+_INFO_CACHE: Dict[str, Any] = {"ts": 0.0, "data": {}}
+
+
+def _root_url() -> str:
+    return BASE_URL[:-3] if BASE_URL.endswith("/v1") else BASE_URL
+
+
+def _server_info() -> Dict[str, Any]:
+    """30 秒缓存一次 /get_server_info，避免面板轮询拖慢推理服务。"""
+    now = _now()
+    if now - _INFO_CACHE["ts"] < 30 and _INFO_CACHE["data"]:
+        return _INFO_CACHE["data"]
+    data: Dict[str, Any] = {}
+    try:
+        with urllib.request.urlopen(_root_url() + "/get_server_info", timeout=3.0) as r:
+            raw = json.loads(r.read().decode("utf-8"))
+        data = {k: raw.get(k) for k in ("status", "version", "model_path", "max_total_num_tokens", "max_running_requests", "enable_metrics")}
+    except Exception:  # noqa: BLE001
+        data = {}
+    _INFO_CACHE.update(ts=now, data=data)
+    return data
+
+
+def _parse_metrics() -> Dict[str, float] | None:
+    """读取 SGLang Prometheus /metrics（需 --enable-metrics）；未开启或不可达返回 None。"""
+    try:
+        with urllib.request.urlopen(_root_url() + "/metrics", timeout=2.0) as r:
+            text = r.read().decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001
+        return None
+    out: Dict[str, float] = {}
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        name, _, val = line.partition(" ")
+        if not name.startswith("sglang:"):
+            continue
+        key = name.split("{", 1)[0][len("sglang:"):]
+        try:
+            out[key] = float(val)
+        except ValueError:
+            continue
+    return out or None
+
+
+def _gpu_stats() -> Dict[str, Any] | None:
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return None
+    try:
+        out = subprocess.check_output(
+            [exe, "--query-gpu=name,memory.used,memory.total,utilization.gpu", "--format=csv,noheader,nounits"],
+            timeout=3, text=True,
+        )
+        first = out.strip().splitlines()[0]
+        name, used, total, util = [x.strip() for x in first.split(",")]
+        return {"name": name, "mem_used_mb": float(used), "mem_total_mb": float(total), "util_gpu": float(util)}
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@app.get("/api/stats")
+def stats():
+    with _LOCK:
+        statuses = [t.get("status") for t in TASKS.values()]
+    running = statuses.count("running")
+    queued = statuses.count("queued")
+    done = statuses.count("done")
+    failed = statuses.count("failed") + statuses.count("max_steps")
+    metrics = _parse_metrics()
+    picked = None
+    if metrics is not None:
+        pick = ("num_running_reqs", "num_queue_reqs", "token_usage", "gen_throughput", "cache_hit_rate",
+                "kv_used_tokens", "kv_available_tokens", "kv_evictable_tokens", "num_used_tokens", "max_total_num_tokens")
+        picked = {k: metrics.get(k) for k in pick if k in metrics}
+    try:
+        llm_ok = bool(LLMClient(BASE_URL, MODEL).health().get("ok"))
+    except Exception:  # noqa: BLE001
+        llm_ok = False
+    return {
+        "queue": {"concurrency_limit": MAX_CONCURRENT, "running": running, "queued": queued, "done": done, "failed": failed},
+        "llm": {"ok": llm_ok, "info": _server_info()},
+        "gpu": _gpu_stats(),
+        "metrics": picked,
+    }
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    port = int(os.environ.get("WEB_PORT", "8080"))
+    uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning")

@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LocalAgent Deck · SGLang 本地多 Agent 控制台</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#262b36; --text:#e6e9ef; --muted:#8b93a7; --acc:#5b8cff; --ok:#3fb950; --warn:#d29922; --err:#f85149; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:14px 20px; border-bottom:1px solid var(--line); background:var(--panel); }
+  header h1 { font-size:16px; margin:0; font-weight:600; letter-spacing:.3px; }
+  .pill { font-size:12px; padding:2px 10px; border-radius:999px; border:1px solid var(--line); color:var(--muted); }
+  .pill.ok { color:var(--ok); border-color:#1f4a2a; }
+  .pill.bad { color:var(--err); border-color:#5a2320; }
+  .wrap { display:grid; grid-template-columns: 400px 1fr; gap:16px; padding:16px 20px; min-height: calc(100vh - 56px); }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  h2 { font-size:13px; color:var(--muted); margin:0 0 10px; font-weight:600; text-transform:uppercase; letter-spacing:.6px; }
+  textarea { width:100%; height:96px; resize:vertical; background:#0c0e12; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px; font:inherit; }
+  button { background:var(--acc); color:#fff; border:0; border-radius:8px; padding:9px 16px; font:inherit; cursor:pointer; margin-top:10px; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--text); padding:4px 9px; font-size:12px; margin:0; }
+  .scene-tpl { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+  .scene-tpl .tpl-lbl { font-size:12px; color:var(--muted); margin-right:2px; }
+  .scene-tpl .tpl { padding:4px 10px; border-radius:6px; }
+  .scene-tpl .tpl:hover { border-color:var(--acc); color:#fff; }
+  .scene-tpl .tpl.active { border-color:var(--acc); background:#17233d; color:#cfe0ff; }
+  .examples { margin-top:8px; display:flex; flex-wrap:wrap; gap:6px; }
+  .examples span { font-size:12px; color:var(--muted); border:1px solid var(--line); border-radius:6px; padding:2px 8px; cursor:pointer; }
+  .examples span:hover { color:var(--text); border-color:var(--acc); }
+  .tasks { margin-top:4px; display:flex; flex-direction:column; gap:8px; max-height:34vh; overflow:auto; }
+  .task { border:1px solid var(--line); border-radius:8px; padding:8px 10px; cursor:pointer; }
+  .task.active { border-color:var(--acc); }
+  .task .t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .task .m { font-size:12px; color:var(--muted); display:flex; gap:8px; margin-top:2px; }
+  .st-done { color:var(--ok); } .st-running { color:var(--warn); } .st-queued { color:var(--acc); } .st-failed, .st-max_steps { color:var(--err); }
+  /* 资源面板 */
+  .stats { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; }
+  .stat { border:1px solid var(--line); border-radius:8px; padding:8px 10px; background:#12151b; }
+  .stat .k { font-size:11px; color:var(--muted); }
+  .stat .v { font-size:15px; font-weight:600; margin-top:1px; }
+  .stat .s { font-size:11px; color:var(--muted); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .stat .bar { height:5px; border-radius:3px; background:#262b36; margin-top:5px; overflow:hidden; }
+  .stat .bar i { display:block; height:100%; background:var(--acc); transition:width .4s; }
+  .stat .bar i.warn { background:var(--warn); } .stat .bar i.bad { background:var(--err); }
+  .row-btns { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .head { display:flex; justify-content:space-between; gap:10px; align-items:baseline; }
+  .head .instr { font-weight:600; }
+  .meta { font-size:12px; color:var(--muted); }
+  .timeline { margin-top:12px; display:flex; flex-direction:column; gap:10px; overflow:auto; max-height: calc(100vh - 230px); }
+  .ev { border-left:3px solid var(--line); padding:6px 12px; border-radius:0 8px 8px 0; background:#12151b; }
+  .ev.action { border-left-color:var(--acc); }
+  .ev.observation { border-left-color:var(--ok); }
+  .ev.parse_error, .ev.error { border-left-color:var(--err); }
+  .ev.final { border-left-color:var(--warn); background:#1a1710; }
+  .ev .lbl { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; }
+  .ev .thought { color:var(--muted); font-style:italic; }
+  pre { margin:6px 0 0; white-space:pre-wrap; word-break:break-word; font:12.5px/1.55 Consolas,"SF Mono",Menlo,monospace; color:#cfd6e4; }
+  .answer { margin-top:10px; padding:10px 12px; border:1px solid #3a2f12; border-radius:8px; background:#1a1710; }
+  .empty { color:var(--muted); padding:18px 0; text-align:center; }
+  /* 前缀复用对比卡片 */
+  .bench-desc { font-size:12px; color:var(--muted); margin-bottom:8px; }
+  .bench-status { font-size:12px; color:var(--muted); margin-top:8px; min-height:18px; }
+  .bench-hero { margin-top:10px; padding:10px 12px; border:1px solid #1f3a6a; background:#101a2b; border-radius:8px; font-size:13px; }
+  .bench-hero b { font-size:22px; color:var(--acc); }
+  .bench-hero .sub { font-size:12px; color:var(--muted); margin-top:2px; }
+  .bench-row { margin-top:8px; }
+  .bench-row .top { display:flex; justify-content:space-between; gap:8px; font-size:12px; color:var(--muted); }
+  .bench-row .top b { color:var(--text); font-weight:600; }
+  .bench-bar { height:8px; border-radius:4px; background:var(--acc); margin-top:3px; min-width:2px; transition:width .4s; }
+  .bench-bar.warn { background:var(--err); }
+  .bench-bar.cold { background:var(--warn); }
+  .bench-bar.ok { background:var(--ok); }
+  .bench-log { max-height:100px; overflow:auto; font:11.5px/1.5 Consolas,monospace; color:#8b93a7; white-space:pre-wrap; margin-top:8px; }
+  @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>LocalAgent Deck</h1>
+  <span class="pill" id="llmPill">推理服务检测中…</span>
+  <span class="pill" id="modelPill">模型：-</span>
+  <span class="pill" style="margin-left:auto">SGLang · 本地多 Agent 控制台 · 离线可用</span>
+</header>
+<div class="wrap">
+  <div>
+    <div class="panel" style="margin-bottom:16px">
+      <h2>运行状态 · 实时资源面板</h2>
+      <div class="stats" id="stats"><div class="empty" style="grid-column:1/-1;padding:10px 0">读取中…</div></div>
+    </div>
+    <div class="panel">
+      <h2>派发任务</h2>
+      <div class="scene-tpl" id="sceneTpl">
+        <span class="tpl-lbl">场景模板</span>
+        <button class="ghost tpl" data-tpl="alert" title="按告警处理手册回答 ALM-2003 的处置步骤">告警处置</button>
+        <button class="ghost tpl" data-tpl="release" title="按发布与回滚规范列出发布前检查清单与灰度观察要点">发布检查</button>
+        <button class="ghost tpl" data-tpl="handover" title="按值班交接制度生成交接摘要">交接摘要</button>
+      </div>
+      <textarea id="instr" placeholder="用一句话描述任务，例如：ALM-2003 推理服务显存不足报警了，应该怎么处理？"></textarea>
+      <div class="examples">
+        <span>ALM-2003 推理服务显存不足报警了，应该怎么处理？</span>
+        <span>发布后 5xx 错误率飙升应该怎么办？</span>
+        <span>P1 故障的升级要求是什么？</span>
+        <span>计算 17*23 并写入 answer.txt 再读出来确认</span>
+      </div>
+      <div class="row-btns">
+        <button id="send">派发</button>
+        <button id="burst" class="ghost" title="一次派发 3 个知识库问答，观察并发上限与排队">并发演示 ×3</button>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h2>任务列表</h2>
+      <div class="tasks" id="tasks"><div class="empty">暂无任务</div></div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h2>前缀复用对比 · SGLang prefix cache</h2>
+      <div class="bench-desc">同一张卡、同一知识库（约 2350 tokens 前缀）：对比「每会话独立前缀」与「多会话共享前缀」的 TTFT、cached tokens 与命中率。</div>
+      <button id="benchRun">运行对比基准（6 会话）</button>
+      <div class="bench-status" id="benchStatus"></div>
+      <div id="benchResult"></div>
+      <div class="bench-log" id="benchLog"></div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="head">
+      <div class="instr" id="detailTitle">选择左侧任务查看执行轨迹</div>
+      <div class="meta" id="detailMeta"></div>
+    </div>
+    <div id="answerBox"></div>
+    <div class="timeline" id="timeline"><div class="empty">等待任务</div></div>
+  </div>
+</div>
+<script>
+const $ = (s) => document.querySelector(s);
+let currentId = null;
+let benchTimer = null;
+
+async function jget(url) { const r = await fetch(url); if (!r.ok) throw new Error(await r.text()); return r.json(); }
+async function jpost(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  if (!r.ok) throw new Error(await r.text()); return r.json();
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+const ms = (s) => (s * 1000).toFixed(1);
+
+async function refreshStats() {
+  try {
+    const s = await jget("/api/stats");
+    const q = s.queue, g = s.gpu, m = s.metrics;
+    const barCls = (p) => p >= 85 ? "bad" : (p >= 60 ? "warn" : "");
+    const clamp = (p) => Math.max(0, Math.min(100, p || 0));
+    const tiles = [];
+    // 1) 任务槽位
+    tiles.push({ k: "任务并发（控制台队列）", v: `${q.running} / ${q.concurrency_limit}`, s: `排队 ${q.queued} · 完成 ${q.done} · 失败 ${q.failed}` });
+    // 2) GPU
+    if (g) {
+      const p = g.mem_total_mb ? g.mem_used_mb / g.mem_total_mb * 100 : 0;
+      tiles.push({ k: "GPU 显存", v: `${Math.round(g.mem_used_mb)} / ${Math.round(g.mem_total_mb)} MB`, s: `${g.name} · 利用率 ${Math.round(g.util_gpu)}%`, pct: p, cls: barCls(p) });
+    } else {
+      tiles.push({ k: "GPU 显存", v: "不可用", s: "本机未检测到 nvidia-smi" });
+    }
+    // 3) KV / token 占用  4) 吞吐 / 缓存命中（来自 SGLang /metrics）
+    if (m) {
+      const tu = m.token_usage || 0;
+      const total = m.max_total_num_tokens || ((m.kv_used_tokens || 0) + (m.kv_available_tokens || 0));
+      tiles.push({ k: "KV 缓存占用（SGLang）", v: `${(tu * 100).toFixed(1)}%`, s: `${Math.round(total * tu)} / ${Math.round(total)} tok · 推理中 ${m.num_running_reqs ?? "-"} · 排队 ${m.num_queue_reqs ?? "-"}`, pct: tu * 100, cls: barCls(tu * 100) });
+      tiles.push({ k: "解码吞吐 / 缓存命中", v: `${(m.gen_throughput || 0).toFixed(1)} tok/s`, s: `prefill 命中 ${((m.cache_hit_rate || 0) * 100).toFixed(0)}% · 可复用 KV ${Math.round(m.kv_evictable_tokens || 0)} tok` });
+    } else {
+      tiles.push({ k: "KV 缓存占用（SGLang）", v: "—", s: "需服务端开启 --enable-metrics" });
+      tiles.push({ k: "解码吞吐 / 缓存命中", v: "—", s: "需服务端开启 --enable-metrics" });
+    }
+    $("#stats").innerHTML = tiles.map(t => `
+      <div class="stat">
+        <div class="k">${esc(t.k)}</div>
+        <div class="v">${esc(t.v)}</div>
+        <div class="s" title="${esc(t.s)}">${esc(t.s)}</div>
+        ${t.pct !== undefined ? `<div class="bar"><i class="${t.cls || ""}" style="width:${clamp(t.pct).toFixed(1)}%"></i></div>` : ""}
+      </div>`).join("");
+  } catch (e) {}
+}
+async function refreshHealth() {
+  try {
+    const h = await jget("/api/health");
+    const ok = h.llm && h.llm.ok;
+    $("#llmPill").textContent = ok ? "推理服务在线" : "推理服务离线";
+    $("#llmPill").className = "pill " + (ok ? "ok" : "bad");
+  } catch (e) { $("#llmPill").textContent = "后端离线"; $("#llmPill").className = "pill bad"; }
+}
+async function refreshConfig() {
+  try { const c = await jget("/api/config"); $("#modelPill").textContent = "模型：" + c.model; } catch (e) {}
+}
+async function refreshTasks() {
+  try {
+    const d = await jget("/api/tasks");
+    const box = $("#tasks");
+    if (!d.tasks.length) { box.innerHTML = '<div class="empty">暂无任务</div>'; return; }
+    box.innerHTML = d.tasks.map(t => `
+      <div class="task ${t.id === currentId ? "active" : ""}" data-id="${t.id}">
+        <div class="t">${esc(t.instruction)}</div>
+        <div class="m"><span class="st-${t.status}">${t.status === "queued" ? "排队中 #" + (t.queue_position || "-") : esc(t.status)}</span><span>${t.id}</span><span>${t.llm_calls || 0} 次调用</span>${t.elapsed_total ? `<span>${t.elapsed_total}s</span>` : ""}</div>
+      </div>`).join("");
+    box.querySelectorAll(".task").forEach(el => el.onclick = () => { currentId = el.dataset.id; refreshDetail(); refreshTasks(); });
+  } catch (e) {}
+}
+function evHtml(ev) {
+  if (ev.type === "action") {
+    return `<div class="ev action"><div class="lbl">step ${ev.step} · action · ${ev.elapsed}s · ${ev.usage && ev.usage.total_tokens || "?"} tok</div>
+      ${ev.thought ? `<div class="thought">${esc(ev.thought)}</div>` : ""}
+      <pre>${esc(ev.action)} ${esc(JSON.stringify(ev.args))}</pre></div>`;
+  }
+  if (ev.type === "observation") {
+    return `<div class="ev observation"><div class="lbl">step ${ev.step} · observation</div><pre>${esc(ev.content)}</pre></div>`;
+  }
+  if (ev.type === "parse_error") {
+    return `<div class="ev parse_error"><div class="lbl">step ${ev.step} · 输出格式错误（已重试）</div><pre>${esc(ev.raw)}</pre></div>`;
+  }
+  if (ev.type === "final") {
+    return `<div class="ev final"><div class="lbl">final · ${esc(ev.status)} · 共 ${ev.llm_calls} 次模型调用</div><pre>${esc(ev.answer)}</pre></div>`;
+  }
+  return `<div class="ev error"><div class="lbl">${esc(ev.type)}</div><pre>${esc(ev.content || JSON.stringify(ev))}</pre></div>`;
+}
+async function refreshDetail() {
+  if (!currentId) return;
+  try {
+    const t = await jget("/api/tasks/" + currentId);
+    $("#detailTitle").textContent = t.instruction;
+    const u = t.usage && t.usage.total_tokens ? t.usage.total_tokens : 0;
+    $("#detailMeta").textContent = `${t.status} · ${t.llm_calls || 0} 次调用 · ${u} tok · ${t.elapsed_total ?? "-"}s`;
+    $("#answerBox").innerHTML = t.answer ? `<div class="answer"><b>最终答复：</b>${esc(t.answer)}</div>` : "";
+    $("#timeline").innerHTML = t.events.length ? t.events.map(evHtml).join("") : '<div class="empty">执行中…</div>';
+  } catch (e) {}
+}
+$("#send").onclick = async () => {
+  const instruction = $("#instr").value.trim();
+  if (!instruction) return;
+  $("#send").disabled = true;
+  try {
+    const r = await jpost("/api/tasks", { instruction });
+    currentId = r.id; $("#instr").value = ""; clearTplActive();
+    await refreshTasks(); await refreshDetail();
+  } catch (e) { alert("提交失败: " + e.message); }
+  $("#send").disabled = false;
+};
+$("#burst").onclick = async () => {
+  const list = [
+    "ALM-2003 推理服务显存不足报警了，应该怎么处理？",
+    "发布后 5xx 错误率飙升应该怎么办？",
+    "P1 故障的升级要求是什么？",
+  ];
+  $("#burst").disabled = true;
+  try {
+    let firstId = null;
+    for (const instruction of list) {
+      const r = await jpost("/api/tasks", { instruction });
+      if (!firstId) firstId = r.id;
+    }
+    currentId = firstId;
+    await refreshTasks(); await refreshDetail(); refreshStats();
+  } catch (e) { alert("提交失败: " + e.message); }
+  $("#burst").disabled = false;
+};
+document.querySelectorAll(".examples span").forEach(s => s.onclick = () => { $("#instr").value = s.textContent; });
+
+/* ---------------- 场景模板（值班三件套） ---------------- */
+const SCENE_TEMPLATES = {
+  alert: "ALM-2003 推理服务显存不足报警了，应该怎么处理？请依据值班手册给出处置步骤。",
+  release: "周四 10:00 准备灰度发布 v2.4，请依据发布与回滚规范说明发布前检查清单、灰度比例和回滚流程。",
+  handover: "夜班结束，请依据值班交接制度生成一份交接摘要，说明交接内容四要素和升级路径。",
+};
+function clearTplActive() { document.querySelectorAll(".scene-tpl .tpl").forEach(x => x.classList.remove("active")); }
+document.querySelectorAll(".scene-tpl .tpl").forEach(b => b.onclick = () => {
+  clearTplActive();
+  b.classList.add("active");
+  $("#instr").value = SCENE_TEMPLATES[b.dataset.tpl];
+  $("#instr").focus();
+});
+$("#instr").addEventListener("input", clearTplActive);
+
+/* ---------------- 前缀复用对比卡片 ---------------- */
+function renderBench(summary, records) {
+  if (!summary || !summary.isolated || !summary.shared) return;
+  const iso = summary.isolated, sh = summary.shared;
+  const coldCached = records && records.shared && records.shared[0] ? records.shared[0].cached_tokens : "-";
+  const rows = [
+    { label: "A 独立前缀（每会话各不相同）", ttft: iso.ttft_mean_s, hit: iso.hit_rate_mean, cached: Math.round(iso.cached_tokens_mean), cls: "warn" },
+    { label: "B 共享前缀 · 首个会话（冷启动）", ttft: sh.cold_ttft_s, hit: sh.cold_hit_rate, cached: coldCached, cls: "cold" },
+    { label: "B 共享前缀 · 后续会话（热命中）", ttft: sh.warm_ttft_mean_s, hit: sh.warm_hit_rate_mean, cached: Math.round(sh.warm_cached_tokens_mean), cls: "ok" },
+  ];
+  const max = Math.max(...rows.map(r => r.ttft), 0.0001);
+  const hero = `
+    <div class="bench-hero">
+      TTFT 提速 <b>${summary.speedup_ttft_isolated_over_shared_warm ?? "-"}×</b>
+      <span style="color:var(--muted)">（${ms(iso.ttft_mean_s)} ms → ${ms(sh.warm_ttft_mean_s)} ms）</span>
+      <div class="sub">热命中缓存命中率 ${(sh.warm_hit_rate_mean * 100).toFixed(0)}% · 每会话省 ~${Math.round(iso.prompt_tokens_mean)} prompt tokens · 前缀 ${summary.prefix_chars} 字符 · ${summary.sessions} 个会话</div>
+    </div>`;
+  const bars = rows.map(r => `
+    <div class="bench-row">
+      <div class="top"><span>${esc(r.label)}</span><span>TTFT <b>${ms(r.ttft)} ms</b> · cached ${r.cached} · 命中 ${(r.hit * 100).toFixed(0)}%</span></div>
+      <div class="bench-bar ${r.cls}" style="width:${Math.max(2, (r.ttft / max) * 100).toFixed(1)}%"></div>
+    </div>`).join("");
+  $("#benchResult").innerHTML = hero + bars;
+  $("#benchStatus").textContent = `上次结果：${summary.sessions} 会话，${summary.run_id ? "run " + summary.run_id : ""}`;
+}
+async function loadLatestBench() {
+  try {
+    const b = await jget("/api/bench/prefix/latest");
+    if (b.status === "done" && b.summary) {
+      renderBench(b.summary, (b.result && b.result.records) || b.records);
+    } else {
+      $("#benchResult").innerHTML = '<div class="empty" style="padding:10px 0">尚未运行基准，点击上方按钮</div>';
+    }
+  } catch (e) {}
+}
+function pollBench(id) {
+  clearInterval(benchTimer);
+  benchTimer = setInterval(async () => {
+    try {
+      const b = await jget("/api/bench/prefix/" + id);
+      $("#benchLog").textContent = (b.progress || []).slice(-12).join("\n");
+      if (b.status === "running") {
+        $("#benchStatus").textContent = `运行中…（${(b.progress || []).length} 个请求已完成）`;
+      } else {
+        clearInterval(benchTimer);
+        $("#benchRun").disabled = false;
+        if (b.status === "done") {
+          renderBench(b.summary, b.result && b.result.records);
+        } else {
+          $("#benchStatus").textContent = "运行失败：" + (b.error || "");
+        }
+      }
+    } catch (e) { clearInterval(benchTimer); $("#benchRun").disabled = false; }
+  }, 1500);
+}
+$("#benchRun").onclick = async () => {
+  $("#benchRun").disabled = true;
+  $("#benchStatus").textContent = "提交基准任务…";
+  $("#benchLog").textContent = "";
+  try {
+    const r = await jpost("/api/bench/prefix", { sessions: 6 });
+    pollBench(r.id);
+  } catch (e) { $("#benchStatus").textContent = "提交失败：" + e.message; $("#benchRun").disabled = false; }
+};
+
+refreshHealth(); refreshConfig(); refreshTasks(); refreshStats(); loadLatestBench();
+setInterval(() => { refreshTasks(); refreshDetail(); refreshHealth(); }, 1500);
+setInterval(refreshStats, 2000);
+</script>
+</body>
+</html>

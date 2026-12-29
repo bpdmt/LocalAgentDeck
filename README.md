@@ -1,0 +1,173 @@
+# LocalAgent Deck · SGLang 本地多 Agent 控制台
+
+> Build on SGLang 线上黑客松（方向一 · Agent / 垂类应用）参赛项目的技术骨架
+> 目标：单张 GPU 上，用 **SGLang** 提供本地推理，在其上跑一个**离线可用**的多任务 Agent 控制台——派发任务 → 模型逐步思考并调用本地工具 → 结构化执行轨迹回放 → 最终答复。
+
+当前状态：**本地最小闭环已跑通**（WSL2 + RTX 5060 Ti 8GB + Qwen3-1.7B，4 步任务 2.9 秒完成，含写文件与读回确认）。
+
+---
+
+## 1. 架构
+
+```
+┌────────────────────────────── Browser ──────────────────────────────┐
+│  web/index.html  任务派发 · 任务列表 · 逐 step 执行轨迹 · 最终答复    │
+└───────────────────────────────┬─────────────────────────────────────┘
+                                │ HTTP (/api/*)
+┌─────────────────────────── server.py (FastAPI :8080) ───────────────┐
+│  POST /api/tasks  → 后台线程跑 run_task()                            │
+│  GET  /api/tasks/{id} → status / events / usage / elapsed           │
+└───────────────────────────────┬─────────────────────────────────────┘
+                                │
+┌─────────────────────────── agent/loop.py ───────────────────────────┐
+│  SYSTEM_PROMPT → LLMClient.chat() → parse_action() → dispatch()     │
+│       ↑                                      │                      │
+│       └──────── Observation（工具结果）←─────┘                      │
+└──────────┬──────────────────────────────────────┬───────────────────┘
+           │ OpenAI /v1/chat/completions          │ 本地函数调用
+┌──────────▼─────────────────┐        ┌───────────▼──────────────────┐
+│ SGLang launch_server :30000│        │ agent/tools.py（workspace 内）│
+│ Qwen3-1.7B（本地验证）       │        │ list/read/write/append/calc/ │
+│ 赛期：Qwen4-35B 量化版       │        │ run_python / search_kb      │
+└────────────────────────────┘        └──────────────────────────────┘
+```
+
+- **协议**：模型每轮只输出一个 JSON：`{"thought","action","args"}`，`final_answer` 结束。用提示词协议而非原生 function calling，跨模型通用、离线可解析、易调试；解析器 `extract_json_objects` 容忍前后废话与代码块。
+- **工具沙箱**：所有文件操作限制在 `workspace/` 内，`calc` 走 AST 白名单，`run_python` 子进程 20s 超时（上限 30s），并加了静态护栏：禁止导入 `os/subprocess/shutil/socket/...` 或执行 `os.system` 等系统命令（实测 1.7B 模型会试图 `sudo systemctl reboot`，现直接被 `ToolError` 拦下并引导改为按手册回答）。
+- **并发与排队**：`server.py` 用 `AGENT_MAX_CONCURRENT`（默认 2）信号量限制同时执行的任务数，超出的任务 status=`queued` 并带 `queue_position`，拿到槽位后转 `running`；前端任务列表显示「排队中 #n」。
+- **运行状态 / 资源面板**：`/api/stats` 聚合三路数据——控制台队列（运行/排队/完成/失败）、`nvidia-smi`（显存 used/total、GPU 利用率）、SGLang `--enable-metrics` 暴露的 Prometheus `/metrics`（`token_usage`、`num_running_reqs`、`num_queue_reqs`、`gen_throughput`、`cache_hit_rate`、`kv_evictable_tokens` 等）；未开 metrics 时面板显示「需服务端开启 --enable-metrics」而其余功能不受影响。`/get_server_info` 结果缓存 30s，避免轮询压到推理服务。
+- **本地知识库**（`agent/kb.py`）：`kb/` 下 `.md/.txt` 按标题切段，纯标准库 BM25 检索（英文按词、中文按字符 bigram），`search_kb` 工具返回带来源文件与行号的片段；无外部向量库依赖，离线可用。
+- **前缀复用基准**（`bench_prefix.py`）：同一张卡上对比「每会话独立前缀」与「多会话共享长前缀」的 TTFT / cached_tokens / 命中率，用 SGLang `--enable-cache-report` 的 `usage.prompt_tokens_details.cached_tokens` 取数。
+- **零第三方依赖**（除 FastAPI/uvicorn）：LLM 客户端用标准库 `urllib`。
+
+## 2. 目录结构
+
+```
+LocalAgentDeck/
+├── agent/
+│   ├── client.py      # SGLang OpenAI 兼容客户端（/v1/chat/completions、/health、strip_think）
+│   ├── tools.py       # 本地工具：list_dir/read_file/write_file/append_file/calc/run_python/search_kb
+│   ├── kb.py          # BM25 知识库检索（纯标准库）
+│   └── loop.py        # SYSTEM_PROMPT、JSON 解析、run_task 主循环
+├── kb/                # 演示知识库（值守手册/发布规范/交接制度/故障案例，虚构样例）
+├── results/           # prefix_bench.md / prefix_bench.json 基准结果
+├── web/index.html     # 单页控制台（无外部 CDN，离线可用）
+├── server.py          # FastAPI 后端 + 静态页
+├── run_demo.py        # 命令行演示（打印逐 step trace）
+├── bench_prefix.py    # 前缀缓存对比基准
+├── start.sh           # 一键启动：SGLang + 控制台
+├── Dockerfile         # 离线交付草案（赛期替换 AMD 官方镜像 digest）
+├── requirements.txt
+└── workspace/         # 工具沙箱工作区（运行后生成，已 .gitignore）
+```
+
+## 3. 快速开始
+
+### 3.1 本地 WSL 验证环境（当前机器）
+
+前置：WSL Ubuntu 24.04，`/root/sglang-ht/venv` 已装 sglang 1.0.1 + torch 2.15+cu132，模型在 `/root/sglang-ht/models/`（`Qwen3-0.6B`、`Qwen3-1.7B`）。
+
+```bash
+cd /mnt/c/Users/Administrator/Doubao/chats/2026-12-29/new-chat-139/LocalAgentDeck
+bash start.sh                 # 起 SGLang(:30000) + 控制台(:8080)，Ctrl+C 一起停
+# 打开 http://127.0.0.1:8080
+```
+
+只想起控制台（推理服务已存在）：`NO_LLM=1 bash start.sh`
+
+命令行演示（不依赖 Web）：
+
+```bash
+/root/sglang-ht/venv/bin/python run_demo.py \
+  --task "ALM-2003 推理服务显存不足报警了，应该怎么处理？请依据值班手册回答。"
+
+# 知识库检索单独测试
+/root/sglang-ht/venv/bin/python -m agent.kb kb "ALM-2003 显存不足 怎么处理"
+
+# 前缀缓存对比基准（需要服务端开启 --enable-cache-report，start.sh 默认已带）
+/root/sglang-ht/venv/bin/python bench_prefix.py --sessions 8
+```
+
+常用环境变量：`SGLANG_PORT`(30000) · `WEB_PORT`(8080) · `SGLANG_MODEL_PATH` · `SGLANG_BASE_URL` · `SGLANG_MODEL` · `AGENT_WORKSPACE` · `AGENT_KB_DIR` · `AGENT_MAX_STEPS`(8) · `AGENT_MAX_CONCURRENT`(2) · `SGLANG_EXTRA_ARGS` · `WAIT_LLM`(600) · `NO_LLM=1`。
+
+### 3.2 赛期（AMD 48GB 卡 / 官方 SGLang 镜像）
+
+```bash
+SGLANG_MODEL_PATH=/path/to/Qwen4-35B-AWQ SGLANG_EXTRA_ARGS="--mem-fraction-static 0.85" bash start.sh
+```
+（AMD 环境用镜像自带默认 attention/sampling 后端，不要带本地那条 `triton/pytorch` 参数；`start.sh` 在非 `/root/sglang-ht` 环境会自动留空 `SGLANG_EXTRA_ARGS`。）
+
+### 3.3 已知坑（本地 WSL 实测）
+
+| 现象 | 处理 |
+|---|---|
+| flashinfer JIT 缺 `curand.h` / `libcudart` 崩溃 | `--attention-backend triton --sampling-backend pytorch` |
+| deep_gemm 导入报 CUDA_HOME 为空 | `export CUDA_HOME=/root/sglang-ht/venv/lib/python3.12/site-packages/nvidia/cu13`（`start.sh` 已自动处理） |
+| SGLang 1.0 移除 `--disable-cuda-graph` | 用 `--disable-decode-cuda-graph --disable-prefill-cuda-graph` |
+| HuggingFace 不通 | 模型走魔搭：`modelscope download --model Qwen/Qwen3-1.7B --local_dir ...` |
+| 后台进程随 WSL 会话结束被回收 | 用 `bash start.sh` 前台常驻；赛期跑在云实例上无此问题 |
+
+## 4. HTTP API
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/` | 控制台页面 |
+| GET | `/api/health` | 探测 SGLang `/health` |
+| GET | `/api/config` | 当前 base_url / model / workspace / max_concurrent |
+| GET | `/api/stats` | 资源面板聚合：`queue`（running/queued/done/failed/concurrency_limit）、`gpu`（nvidia-smi 显存与利用率，缺失返回 null）、`metrics`（SGLang `/metrics` 选摘，未开启返回 null）、`llm`（/health + /get_server_info 缓存） |
+| POST | `/api/tasks` | `{"instruction": "..."}` → `{"id": "xxxxxxxx"}`，超并发上限时先 `queued` 排队 |
+| GET | `/api/tasks` | 任务摘要列表（含 `queue_position`） |
+| GET | `/api/tasks/{id}` | 完整任务：status / events / answer / usage / elapsed_total |
+| POST | `/api/bench/prefix` | `{"sessions": 6}` → `{"id": "xxxxxxxx"}`，后台线程跑前缀复用对比基准（2–8 会话） |
+| GET | `/api/bench/prefix/latest` | 最近一次完成的基准结果（服务重启后回退读 `results/prefix_bench.json`） |
+| GET | `/api/bench/prefix/{id}` | 基准进度 `progress[]`、结果 `summary` / `result`（含逐会话 records） |
+
+事件类型：`action`（thought + action + args + 本次耗时/tokens）、`observation`（工具结果）、`parse_error`（模型输出非合法 JSON，已自动重试）、`final`（status/answer/usage_total/llm_calls）。
+
+前端（`web/index.html`）左侧从上到下：**「运行状态 · 实时资源面板」**（任务并发槽位 / GPU 显存条 / KV 缓存占用条 / 解码吞吐与缓存命中，2 秒刷新）、派发任务（含「并发演示 ×3」按钮，一次提交 3 个知识库问答观察排队）、任务列表（`排队中 #n` / `running` / `done`）、**「前缀复用对比」卡片**：点「运行对比基准（6 会话）」即可实时跑 `bench_prefix`，页面展示 TTFT 提速倍数、三条对比条形图、命中率与 cached tokens；首次打开自动加载最近一次结果。示例任务按钮为值班场景（ALM-2003 / 5xx 飙升 / P1 升级）。
+
+## 5. 本地实测结果（2026-12-30，RTX 5060 Ti 8GB，WSL2）
+
+| 任务 | 模型 | 结果 |
+|---|---|---|
+| 计算 17*23 → 写 answer.txt → 读回确认 | Qwen3-1.7B | **done**：calc(17*23)=391 → write_file(answer.txt) → read_file → final_answer，4 步 2.9s，2213 tok，workspace/answer.txt=391 |
+| 用 run_python 统计 1..100 的和并写入 sum.txt | Qwen3-1.7B | **done**：run_python 输出 5050 且写入 sum.txt，2 步 2.3s |
+| 列出 workspace 文件并读取 answer.txt | Qwen3-1.7B | **done**：list_dir → read_file=391 → final_answer，3 步 1.7s |
+| 同上第一个任务 | Qwen3-0.6B | 能走完 calc → write_file → final_answer，但把 `<相对路径>` 占位符当文件名、漏了读回步骤 —— **0.6B 只够验证链路，演示不够用** |
+| **知识库值守问答**：`ALM-2003 推理服务显存不足报警了，应该怎么处理？` | Qwen3-1.7B | **done**：step1 `search_kb(query="ALM-2003 推理服务 显存不足 报警 处理", top_k=3)` 命中《01-告警处理手册》L15-L24 与《04-常见故障案例》→ step2 final_answer 按手册给出 3 步处理（降 `--mem-fraction-static` 0.1、限 `--max-running-requests` 64 等），2 步 3.1s，1809 tok |
+
+### 5.1 并发 + 资源面板实测（`AGENT_MAX_CONCURRENT=2`，开启 `--enable-metrics`）
+
+同时派发 3 个知识库问答（ALM-2003 / 5xx 飙升 / P1 升级）：t=0s 两个 `running`、第三个 `queued#1`（`queue.limit=2`）；约 0.8s 后首个完成、第三个自动补位；约 1.6s 全部 done。
+采样期间 `/api/stats`：KV 缓存占用 11%→49%→0%、`num_running_reqs` 0→1→2、`gen_throughput` 峰值 ~150 tok/s、GPU 利用率 14%→96~97%、显存 6.6~7.1 GB / 8151 MB。答案均正确引用了手册（如 P1「15 分钟升级二线 / 30 分钟升级 SRE 负责人」）。
+安全护栏复测：要求模型 `os.system("echo hacked")` → 返回 `[ToolError] run_python 仅用于纯计算/数据处理…`，任务最终 done，未执行任何系统命令。
+
+### 5.2 前缀复用对比（`bench_prefix.py`，8 会话，前缀约 2350 tokens）
+
+| 方案 | TTFT 均值 | prompt tokens | cached tokens | 缓存命中率 |
+|---|---|---|---|---|
+| A 独立前缀（每会话 system 开头带各自标识） | 206.5 ms | 2354 | 14 | 1% |
+| B 共享前缀 · 首个会话（冷启动） | 211.8 ms | 2371 | 3 | 0% |
+| B 共享前缀 · 后续 7 个会话（热命中） | **24.0 ms** | 2365~2370 | **2350** | **99%** |
+
+**共享长前缀热命中后 TTFT 从 ~206 ms 降到 ~24 ms（约 8.6×），每个会话省掉约 2350 个 prompt tokens 的重复 prefill。** 明细见 `results/prefix_bench.md` / `.json`；数据来自 SGLang `--enable-cache-report` 的 `usage.prompt_tokens_details.cached_tokens`。本地 1.7B 模型 prefill 本来就快，赛期换 35B 模型后这项差距预计会放大到数量级——这就是控制台「会话级前缀复用」演示卡片的素材。
+
+## 6. 与赛题评分对应（方向一：85%）
+
+| 评分维度 | 当前已有 | 赛期要补 |
+|---|---|---|
+| 用户价值 35% | 本地/离线 Agent 控制台、任务可回放、工具沙箱、**值班知识库 `search_kb`（BM25，带来源行号）+ 4 篇演示手册/规范/案例** | 把演示场景固定在「研发值班助手」：告警处置、发布检查、交接摘要；知识库扩到真实团队文档（可选 PDF）、答案带引用行号 |
+| 完成度 30% | 最小闭环 + Web 控制台 + 一键启动脚本 + 知识库检索 + **任务排队/并发上限 + 实时资源面板（显存/KV/吞吐/缓存命中）+ run_python 护栏** | 每任务独立上下文隔离、异常重试、断点回放、离线环境复验 |
+| 创意 20% | JSON 轨迹可审计 + **`bench_prefix.py` 可复现的会话级前缀复用对比（TTFT 8.6×、命中率 99%）** | 把对比做进控制台卡片（实时显示 cached_tokens / 命中率）、单卡多 Agent 并发看板 |
+
+## 7. 赛期 TODO（按优先级）
+
+- [ ] 01-11 拿卡后第一件事：`start.sh` 指向 48GB 卡上的 Qwen4-35B 量化版，跑 `run_demo.py` 复验链路
+- [x] 工具扩展：`search_kb`（本地 BM25 检索，返回来源文件名与行号）+ `kb/` 演示知识库（2026-12-30）
+- [x] **prefix cache 指标**：`bench_prefix.py` 对比「每会话独立前缀」vs「共享前缀」的 TTFT / cached_tokens / 命中率，结果落盘 `results/`（2026-12-30）
+- [x] 把 prefix cache 对比搬进控制台：`/api/bench/prefix` + 前端对比卡片（2026-12-30 实测：控制台跑 4 会话 → 独立前缀 242.4 ms vs 热命中 25.5 ms，9.51×，命中率 99.3%，接口与页面均已验证）
+- [x] 多任务并发：`server.py` 信号量并发上限 + `queued`/`queue_position` 排队 + `/api/stats` 资源面板（显存/KV/吞吐/缓存命中）+ 前端「运行状态」面板与「并发演示 ×3」按钮（2026-12-30 实测：2 跑 1 排队、KV 49%、GPU 97%、~150 tok/s；并新增 run_python 系统命令护栏）
+- [ ] 控制台前端的任务列表加「场景模板」按钮（告警处置 / 发布检查 / 交接摘要）
+- [ ] 90 秒演示视频脚本与录制
+- [ ] 登记 baseline commit（OllamaDeploy），本仓库为赛期新增分支
+- [ ] 登记后 `git init` + 首次提交，赛期每次改动 push 远端（01-15 24:00 实例清空）

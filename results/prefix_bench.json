@@ -1,0 +1,190 @@
+{
+  "summary": {
+    "run_id": "c7575f",
+    "model": "default",
+    "sessions": 8,
+    "prefix_chars": 3513,
+    "isolated": {
+      "ttft_mean_s": 0.2065,
+      "hit_rate_mean": 0.0059,
+      "cached_tokens_mean": 13.875,
+      "prompt_tokens_mean": 2353.625,
+      "total_s_mean": 0.3583
+    },
+    "shared": {
+      "cold_ttft_s": 0.2118,
+      "cold_hit_rate": 0.0013,
+      "warm_ttft_mean_s": 0.024,
+      "warm_hit_rate_mean": 0.9928,
+      "warm_cached_tokens_mean": 2350,
+      "warm_total_s_mean": 0.184
+    },
+    "speedup_ttft_isolated_over_shared_warm": 8.6
+  },
+  "records": {
+    "isolated": [
+      {
+        "ttft_s": 0.2256,
+        "total_s": 0.3759,
+        "prompt_tokens": 2357,
+        "cached_tokens": 6,
+        "hit_rate": 0.0025,
+        "text": "ALM-2003 **推理服务显存不足** 是一个",
+        "session": 0,
+        "question": "ALM-2003 应该怎么处理？"
+      },
+      {
+        "ttft_s": 0.2093,
+        "total_s": 0.3613,
+        "prompt_tokens": 2351,
+        "cached_tokens": 15,
+        "hit_rate": 0.0064,
+        "text": "常规发布窗口为 **每周二、周四 10:00–",
+        "session": 1,
+        "question": "常规发布窗口是什么时间？"
+      },
+      {
+        "ttft_s": 0.1998,
+        "total_s": 0.3519,
+        "prompt_tokens": 2354,
+        "cached_tokens": 15,
+        "hit_rate": 0.0064,
+        "text": "在星河订单平台的告警处理手册中，**P1 �",
+        "session": 2,
+        "question": "P1 故障多久要升级？"
+      },
+      {
+        "ttft_s": 0.1984,
+        "total_s": 0.349,
+        "prompt_tokens": 2352,
+        "cached_tokens": 15,
+        "hit_rate": 0.0064,
+        "text": "回滚流程是星河订单平台中用于恢复系统到之前稳定版本",
+        "session": 3,
+        "question": "回滚流程有哪几步？"
+      },
+      {
+        "ttft_s": 0.2124,
+        "total_s": 0.3631,
+        "prompt_tokens": 2351,
+        "cached_tokens": 15,
+        "hit_rate": 0.0064,
+        "text": "值班交接四要素是：\n\n1. **当前未恢复的告警与",
+        "session": 4,
+        "question": "值班交接四要素是什么？"
+      },
+      {
+        "ttft_s": 0.2001,
+        "total_s": 0.3516,
+        "prompt_tokens": 2353,
+        "cached_tokens": 15,
+        "hit_rate": 0.0064,
+        "text": "在 **星河订单平台** 的灰度发布流程中，灰度",
+        "session": 5,
+        "question": "灰度发布有哪些比例档位？"
+      },
+      {
+        "ttft_s": 0.1993,
+        "total_s": 0.3534,
+        "prompt_tokens": 2356,
+        "cached_tokens": 15,
+        "hit_rate": 0.0064,
+        "text": "磁盘写满导致服务不可用是星河订单平台中非常严重",
+        "session": 6,
+        "question": "磁盘写满导致服务不可用怎么处理？"
+      },
+      {
+        "ttft_s": 0.2074,
+        "total_s": 0.3603,
+        "prompt_tokens": 2355,
+        "cached_tokens": 15,
+        "hit_rate": 0.0064,
+        "text": "### Redis 连接池耗尽的解决方法\n\n#### **现象**\n",
+        "session": 7,
+        "question": "Redis 连接池耗尽怎么解决？"
+      }
+    ],
+    "shared": [
+      {
+        "ttft_s": 0.2118,
+        "total_s": 0.3713,
+        "prompt_tokens": 2371,
+        "cached_tokens": 3,
+        "hit_rate": 0.0013,
+        "text": "ALM-2003 是「推理服务显存不足」的",
+        "session": 0,
+        "question": "ALM-2003 应该怎么处理？"
+      },
+      {
+        "ttft_s": 0.0239,
+        "total_s": 0.1824,
+        "prompt_tokens": 2365,
+        "cached_tokens": 2350,
+        "hit_rate": 0.9937,
+        "text": "常规发布窗口是每周二、周四 10:00–1",
+        "session": 1,
+        "question": "常规发布窗口是什么时间？"
+      },
+      {
+        "ttft_s": 0.024,
+        "total_s": 0.1902,
+        "prompt_tokens": 2368,
+        "cached_tokens": 2350,
+        "hit_rate": 0.9924,
+        "text": "P1 故障在 **15 分钟内未定位根因",
+        "session": 2,
+        "question": "P1 故障多久要升级？"
+      },
+      {
+        "ttft_s": 0.0239,
+        "total_s": 0.1831,
+        "prompt_tokens": 2366,
+        "cached_tokens": 2350,
+        "hit_rate": 0.9932,
+        "text": "回滚流程有以下步骤：\n\n1. 在发布平台点击「回滚",
+        "session": 3,
+        "question": "回滚流程有哪几步？"
+      },
+      {
+        "ttft_s": 0.0239,
+        "total_s": 0.1818,
+        "prompt_tokens": 2365,
+        "cached_tokens": 2350,
+        "hit_rate": 0.9937,
+        "text": "值班交接四要素是：\n\n1. 当前未恢复的告警与",
+        "session": 4,
+        "question": "值班交接四要素是什么？"
+      },
+      {
+        "ttft_s": 0.0242,
+        "total_s": 0.1839,
+        "prompt_tokens": 2367,
+        "cached_tokens": 2350,
+        "hit_rate": 0.9928,
+        "text": "灰度发布流程中，灰度比例档位为：**5%",
+        "session": 5,
+        "question": "灰度发布有哪些比例档位？"
+      },
+      {
+        "ttft_s": 0.0236,
+        "total_s": 0.1819,
+        "prompt_tokens": 2370,
+        "cached_tokens": 2350,
+        "hit_rate": 0.9916,
+        "text": "磁盘写满导致服务不可用，是典型的告警 ALM-",
+        "session": 6,
+        "question": "磁盘写满导致服务不可用怎么处理？"
+      },
+      {
+        "ttft_s": 0.0243,
+        "total_s": 0.185,
+        "prompt_tokens": 2369,
+        "cached_tokens": 2350,
+        "hit_rate": 0.992,
+        "text": "Redis 连接池耗尽是由于大量连接未被释放，导致",
+        "session": 7,
+        "question": "Redis 连接池耗尽怎么解决？"
+      }
+    ]
+  }
+}
