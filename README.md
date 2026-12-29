@@ -251,7 +251,7 @@ cd LocalAgentDeck
 
 - 进程清理不能用含 `launch_server` 字面量的 `pkill -f`（会匹配到执行它的 bash 自身），用 `pkill -f '^/mnt/workspace/.sgl-venv/bin/python -m sglang'`。
 - 实例的 `/tmp` 重启即清空，`/mnt/workspace` 持久；模型权重放 `/mnt/workspace/models/`，加载前 `cp -a` 到 `/root/models/`（本地盘 560G 可用）可把权重加载从 ~11 分钟缩到 ~1 分钟。
-- 赛期卡（AMD Radeon PRO W7900D 48GB×2）显存放不下 57G FP8，需按官方镜像支持的量化格式选更小权重或分卡；`--trust-remote-code`、`SGLANG_USE_AITER=1` 这两个前提在官方镜像上同样要确认。
+- 赛期算力：每队 1 个实例含 2 张 AMD Radeon PRO W7900D 48GB（其中 1 张跑 AMD 预置 Local Agent，队伍实际只用 1 张卡 48GB），内存 100GB、本地盘约 300GB、持久盘 25GB；推荐模型 Qwen4-35B / DaisyRose-27B 量化后单卡部署（方向二统一为统一镜像自带的 Qwen4-35B Q4，不得换量化/剪枝/改权重）。35B FP8 57G 放不下 48GB 单卡，赛期按官方镜像的 Q4 权重重测；`--trust-remote-code`、`SGLANG_USE_AITER=1` 在官方镜像上同样要确认。
 - `/api/stats` 已加 AMD 适配（`rocm-smi --json` 优先、sysfs 回退；NVIDIA `nvidia-smi` 路径不变），实例实测返回 `AMD GPU (M3080202)`、显存 160068.5 / 196288.0 MB、并发演示 GPU 利用率峰值 100%；对应单测 3 个，`tests/` 共 **84 passed**。
 
 ### 8.4 35B 基准结果（`bench_prefix.py --mode all --sessions 8`）
