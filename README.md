@@ -2,6 +2,7 @@
 
 > Build on SGLang 线上黑客松（方向一 · Agent / 垂类应用）参赛项目的技术骨架
 > 目标：单张 GPU 上，用 **SGLang** 提供本地推理，在其上跑一个**离线可用**的多任务 Agent 控制台——派发任务 → 模型逐步思考并调用本地工具 → 结构化执行轨迹回放 → 最终答复。
+> **评审范围**：`038d33a..HEAD`（baseline `038d33a` 为赛前已有代码，2027-01-11 起的赛期新增均提交在其后；登记见 `BASELINE.md`）；远端仓库 https://github.com/bpdmt/LocalAgentDeck ；License：MIT。
 
 当前状态：**本地最小闭环已跑通**（WSL2 + RTX 5060 Ti 8GB + Qwen3-1.7B，4 步任务 2.9 秒完成，含写文件与读回确认）。
 
@@ -55,6 +56,10 @@ LocalAgentDeck/
 ├── results/           # prefix_bench.md / prefix_bench.json 基准结果；runs/ 为运行时任务轨迹落盘（已 .gitignore）
 ├── tests/             # pytest 单测：test_loop / test_kb / test_tools / test_server
 ├── scripts/offline_check.py  # 离线自检（静态外网依赖扫描 + --live 运行时检查）
+├── scripts/smoke_e2e.py      # 赛期一键复验（模板/并发/护栏/基准 → results/verify_report.md）
+├── scripts/release_check.py  # 提交前自检（单测/离线/git 同步/评审范围/提交物）
+├── scripts/check_course_flags.py  # 课程启动命令参数核对（方向二取证工具）
+├── LICENSE            # MIT
 ├── web/index.html     # 单页控制台（无外部 CDN，离线可用）
 ├── server.py          # FastAPI 后端 + 静态页
 ├── run_demo.py        # 命令行演示（打印逐 step trace）
@@ -216,3 +221,4 @@ cd LocalAgentDeck
 - [x] 提交版说明文档 `SUBMISSION.md`（架构/启动/演示路径/实测数据/赛期新增清单/限制，2026-12-30）
 - [x] 任务轨迹落盘 `results/runs/` + 控制台重启后自动读回回放（2026-12-30 实测）
 - [x] 远端仓库已建并 push（2026-12-30）：https://github.com/bpdmt/LocalAgentDeck （public，`origin/main`）；赛期每次改动 commit + push
+- [x] 赛期提效包（2026-12-30）：`scripts/smoke_e2e.py`（+`results/verify_report.md` 实测 PASS）、`scripts/release_check.py`、`LICENSE`(MIT)、Dockerfile 草案完善、README 顶部评审范围声明；`../赛期执行清单.md` D0–D7 打勾表

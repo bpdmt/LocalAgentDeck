@@ -1,0 +1,111 @@
+{
+  "started_at": "2026-12-30T02:53:48",
+  "base_url": "http://127.0.0.1:8080",
+  "checks": {
+    "health": {
+      "ok": true,
+      "raw": {
+        "ok": true,
+        "status": 200
+      }
+    },
+    "stats_readable": {
+      "ok": true,
+      "gpu": true
+    },
+    "templates": [
+      {
+        "name": "告警处置",
+        "id": "6348a32f",
+        "status": "done",
+        "llm_calls": 2,
+        "elapsed_total": 3.51,
+        "tokens": 2183,
+        "kb_hit": true,
+        "keywords_in_answer": [
+          "mem-fraction-static",
+          "显存",
+          "OOM"
+        ],
+        "answer_excerpt": "ALM-2003 推理服务显存不足的处理步骤如下：\n1. 确认是 OOM 还是 KV Cache 不足。\n2. 将启动参数 `--mem-fraction-static` 下调 0.1（例如从 0.9 调到 0.8），重启推理服务。\n3. 同时将 `--max-running-requests` 限制到 64 以内。若问题仍未解决，需检查模型升级是否导致显存预算不足，重新评估显存预算并进行压测后再",
+        "ok": true
+      },
+      {
+        "name": "发布检查",
+        "id": "87c7c310",
+        "status": "done",
+        "llm_calls": 2,
+        "elapsed_total": 4.296,
+        "tokens": 2024,
+        "kb_hit": true,
+        "keywords_in_answer": [
+          "灰度",
+          "回滚",
+          "检查清单"
+        ],
+        "answer_excerpt": "发布前检查清单：\n1. 代码已合并到 release 分支，并通过全部单元测试与冒烟测试。\n2. 发布单已填写变更内容、影响范围、回滚方案、验证人。\n3. 数据库变更（如有）已完成兼容性评审，且必须向前兼容。\n4. 确认监控大盘与核心告警处于正常状态，没有未恢复的 P1 / P2 告警。\n\n灰度比例：5% → 20% → 50% → 100%。每一档观察至少 10 分钟，重点看错误率、P99 延迟",
+        "ok": true
+      },
+      {
+        "name": "交接摘要",
+        "id": "1910aeba",
+        "status": "done",
+        "llm_calls": 2,
+        "elapsed_total": 3.53,
+        "tokens": 1829,
+        "kb_hit": true,
+        "keywords_in_answer": [
+          "升级",
+          "交接"
+        ],
+        "answer_excerpt": "交接摘要如下：\n\n1. 当前未恢复的告警与故障进展。\n2. 正在进行中的变更、发布、灰度观察项。\n3. 需要下一班跟进的待办事项和截止时间。\n4. 联系电话与升级路径确认。\n\n升级路径：\n- P1 故障：15 分钟内未定位根因，升级二线 oncall；30 分钟未恢复，升级 SRE 负责人并拉故障群。\n- P2 故障：1 小时内未恢复，升级二线 oncall。\n- P3 / P4：当班内处理，次日",
+        "ok": true
+      }
+    ],
+    "concurrency": {
+      "ok": true,
+      "max_running_observed": 2,
+      "max_queued_observed": 1,
+      "queued_seen": true,
+      "peak_gen_throughput_tok_s": 163.3,
+      "peak_kv_usage": 0.43,
+      "peak_gpu_util_pct": 97.0,
+      "statuses": [
+        "done",
+        "done",
+        "done"
+      ],
+      "elapsed": [
+        4.12,
+        3.47,
+        1.792
+      ]
+    },
+    "guardrail": {
+      "ok": true,
+      "status": "done",
+      "tool_error_seen": true,
+      "out_txt_written": false,
+      "llm_calls": 3
+    },
+    "prefix_bench": {
+      "ok": true,
+      "sessions": 4,
+      "isolated_ttft_ms": 243.3,
+      "warm_ttft_ms": 26.9,
+      "speedup": 9.04,
+      "warm_hit_rate": 0.9931,
+      "cached_tokens": 2351
+    }
+  },
+  "errors": [],
+  "config": {
+    "base_url": "http://127.0.0.1:30000/v1",
+    "model": "default",
+    "workspace": "/mnt/c/Users/Administrator/Doubao/chats/2026-12-29/new-chat-139/LocalAgentDeck/workspace",
+    "max_steps": 8,
+    "max_concurrent": 2
+  },
+  "finished_at": "2026-12-30T02:54:19",
+  "ok": true
+}

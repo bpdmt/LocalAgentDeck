@@ -68,6 +68,8 @@ SGLANG_MODEL_PATH=/path/to/Qwen4-35B-AWQ SGLANG_EXTRA_ARGS="--mem-fraction-stati
 python -m pytest tests -q                         # 80 passed（不需要推理服务）
 python scripts/offline_check.py                   # 离线静态扫描
 python scripts/offline_check.py --live            # 启动后运行时检查
+python scripts/smoke_e2e.py                       # 端到端复验（模板/并发/护栏/基准 → results/verify_report.md）
+python scripts/release_check.py                   # 提交前自检（单测/离线/git 同步/评审范围/提交物）
 python run_demo.py --task "ALM-2003 推理服务显存不足报警了，应该怎么处理？请依据值班手册给出处置步骤。"
 python bench_prefix.py --mode all                 # 多会话共享前缀 + 多轮会话复用两组基准
 ```
