@@ -102,7 +102,9 @@ bash start.sh                 # 起 SGLang(:30000) + 控制台(:8080)，Ctrl+C �
 /root/sglang-ht/venv/bin/python bench_prefix.py --sessions 8
 ```
 
-常用环境变量：`SGLANG_PORT`(30000) · `WEB_PORT`(8080) · `SGLANG_MODEL_PATH`（不设则自动探测常见目录） · `SGLANG_BASE_URL` · `SGLANG_MODEL` · `AGENT_WORKSPACE` · `AGENT_KB_DIR` · `AGENT_MAX_STEPS`(8) · `AGENT_MAX_TOKENS`(512) · `AGENT_MAX_CONCURRENT`(2) · `SGLANG_TIMEOUT`(180) · `SGLANG_MEM_FRACTION`(0.85) · `SGLANG_EXTRA_ARGS` · `WAIT_LLM`(600) · `AGENT_UNSAFE_FULL_ACCESS`(默认 0，危险开关，见下) · `NO_LLM=1`。
+常用环境变量：`SGLANG_PORT`(30000) · `WEB_PORT`(8080) · `SGLANG_HOST`(127.0.0.1) · `WEB_HOST`(127.0.0.1) · `WEB_AUTH_TOKEN`（可选访问令牌，默认关闭） · `SGLANG_MODEL_PATH`（不设则自动探测常见目录） · `SGLANG_BASE_URL` · `SGLANG_MODEL` · `AGENT_WORKSPACE` · `AGENT_KB_DIR` · `AGENT_MAX_STEPS`(8) · `AGENT_MAX_TOKENS`(512) · `AGENT_MAX_CONCURRENT`(2) · `SGLANG_TIMEOUT`(180) · `SGLANG_MEM_FRACTION`(0.85) · `SGLANG_EXTRA_ARGS` · `WAIT_LLM`(600) · `AGENT_UNSAFE_FULL_ACCESS`(默认 0，危险开关，见下) · `NO_LLM=1`。
+
+> 🔒 **监听与访问令牌**：`server.py` 控制台默认只监听 `127.0.0.1`，`start.sh` 的 SGLang 也默认 `--host 127.0.0.1`；需要局域网/容器访问时显式设置 `WEB_HOST=0.0.0.0`（或 `SGLANG_HOST=0.0.0.0`）。设置 `WEB_AUTH_TOKEN=<令牌>` 后，所有 `/api/*` 请求必须携带 `X-Auth-Token` 头或 `?token=` 参数，否则返回 401；浏览器打开 `http://127.0.0.1:8080/?token=<令牌>` 后页面会自动在会话内附带令牌（默认不设置，本机使用零配置）。
 
 > ⚠️ **危险开关**：`AGENT_UNSAFE_FULL_ACCESS=1` 默认关闭。开启后文件工具不再限制在 `AGENT_WORKSPACE`（可读写整机），`run_python` 跳过正则/AST/import/open 护栏直接执行任意 Python（可 `import os/subprocess`、执行 shell、联网）。仅限一次性隔离虚拟机/容器使用，切勿在比赛评测或可被网络访问的环境开启，且不要暴露 `:8080` 端口；`server.py` 启动时和 `/api/config` 的 `unsafe_full_access` 会明确提示当前状态。
 

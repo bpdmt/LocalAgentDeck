@@ -2,6 +2,7 @@
 """LocalAgent Deck 本地控制台：FastAPI 后端 + 单页前端（离线可用，无外部 CDN）。"""
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import shutil
@@ -14,8 +15,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -32,6 +33,11 @@ MAX_STEPS = int(os.environ.get("AGENT_MAX_STEPS", "8"))
 MAX_CONCURRENT = max(1, int(os.environ.get("AGENT_MAX_CONCURRENT", "2")))
 RUNS_DIR = Path(os.environ.get("AGENT_RUNS_DIR", str(HERE / "results" / "runs")))
 UNSAFE_FULL_ACCESS = unsafe_full_access_enabled()
+# 默认只监听本机回环；需要局域网/容器访问时显式设置 WEB_HOST=0.0.0.0（并强烈建议同时设置 WEB_AUTH_TOKEN）
+WEB_HOST = os.environ.get("WEB_HOST", "127.0.0.1").strip() or "127.0.0.1"
+# 可选访问令牌（默认关闭）：设置后所有 /api/* 请求必须带 X-Auth-Token 头或 ?token= 参数
+AUTH_TOKEN = os.environ.get("WEB_AUTH_TOKEN", "").strip()
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 if UNSAFE_FULL_ACCESS:
     print(
         "[!] 警告：AGENT_UNSAFE_FULL_ACCESS=1 已启用：文件工具不限 workspace、"
@@ -40,6 +46,19 @@ if UNSAFE_FULL_ACCESS:
     )
 
 app = FastAPI(title="LocalAgent Deck", version="0.3.0")
+
+
+@app.middleware("http")
+async def _auth_middleware(request: Request, call_next):
+    """可选访问令牌：AUTH_TOKEN 为空时直接放行；设置后仅拦截 /api/*（页面本身无敏感数据）。"""
+    token = AUTH_TOKEN
+    if token and request.url.path.startswith("/api/"):
+        got = request.headers.get("x-auth-token") or request.query_params.get("token") or ""
+        if not hmac.compare_digest(got.encode("utf-8"), token.encode("utf-8")):
+            return JSONResponse({"detail": "unauthorized: 缺少或错误的访问令牌（X-Auth-Token）"}, status_code=401)
+    return await call_next(request)
+
+
 TASKS: Dict[str, Dict[str, Any]] = {}
 BENCHES: Dict[str, Dict[str, Any]] = {}
 _LOCK = threading.Lock()
@@ -131,6 +150,7 @@ def config():
         "max_steps": MAX_STEPS,
         "max_concurrent": MAX_CONCURRENT,
         "unsafe_full_access": UNSAFE_FULL_ACCESS,
+        "auth_required": bool(AUTH_TOKEN),
     }
 
 
@@ -424,5 +444,11 @@ if __name__ == "__main__":
     n = load_persisted_tasks()
     if n:
         print(f"[*] 已从 {RUNS_DIR} 读回 {n} 条历史任务（可回放）")
+    if WEB_HOST not in _LOOPBACK_HOSTS and not AUTH_TOKEN:
+        print(
+            f"[!] 警告：控制台绑定在 {WEB_HOST}（非本机回环）且未设置 WEB_AUTH_TOKEN，"
+            "同一网络内任何人都可访问页面并派发任务；建议改为默认 127.0.0.1 或设置访问令牌。",
+            flush=True,
+        )
     port = int(os.environ.get("WEB_PORT", "8080"))
-    uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning")
+    uvicorn.run(app, host=WEB_HOST, port=port, log_level="warning")

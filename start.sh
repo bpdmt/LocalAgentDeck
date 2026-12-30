@@ -10,6 +10,10 @@ cd "$HERE"
 # ---------- 可调参数（均可用环境变量覆盖） ----------
 SGLANG_PORT="${SGLANG_PORT:-30000}"
 WEB_PORT="${WEB_PORT:-8080}"
+# 默认只监听本机回环；需要局域网/容器访问时显式设置 SGLANG_HOST=0.0.0.0 / WEB_HOST=0.0.0.0
+SGLANG_HOST="${SGLANG_HOST:-127.0.0.1}"
+WEB_HOST="${WEB_HOST:-127.0.0.1}"
+export WEB_HOST
 # Python：优先选能 import sglang 的解释器；找不到再回退 python3（仅起控制台时也可用）
 PY="${PYTHON_BIN:-}"
 if [ -z "$PY" ]; then
@@ -83,7 +87,7 @@ if [ "${NO_LLM:-0}" != "1" ]; then
       exit 1
     fi
     echo "[*] 启动 SGLang：model=${MODEL_PATH}"
-    "$PY" -m sglang.launch_server --model-path "$MODEL_PATH" --host 0.0.0.0 --port "$SGLANG_PORT" \
+    "$PY" -m sglang.launch_server --model-path "$MODEL_PATH" --host "$SGLANG_HOST" --port "$SGLANG_PORT" \
       $SGLANG_EXTRA_ARGS > "$LOG_DIR/sglang.log" 2>&1 &
     LLM_PID=$!
     echo "[*] SGLang pid=${LLM_PID}，日志 $LOG_DIR/sglang.log，等待就绪（最多 ${WAIT_LLM}s）…"

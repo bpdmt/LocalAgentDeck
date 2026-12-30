@@ -252,3 +252,44 @@ def test_replayed_task_visible_via_api_get(monkeypatch, tmp_path):
     listed = server.list_tasks()["tasks"]
     assert any(t["id"] == "rep00001" and t["status"] == "done" for t in listed)
     assert server.get_task("rep00001")["events"][0]["type"] == "final"
+
+
+# ---------------- 监听地址与可选访问令牌 ----------------
+def test_auth_disabled_by_default_allows_api(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(server, "AUTH_TOKEN", "")
+    client = TestClient(server.app)
+    r = client.get("/api/config")
+    assert r.status_code == 200
+    assert r.json()["auth_required"] is False
+
+
+def test_auth_token_required_for_api_when_configured(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(server, "AUTH_TOKEN", "s3cret-token")
+    client = TestClient(server.app)
+    # 无令牌 / 错令牌 → 401；正确 Header 或 query → 200；页面本身不拦截
+    assert client.get("/api/config").status_code == 401
+    assert client.get("/api/config", headers={"X-Auth-Token": "wrong"}).status_code == 401
+    ok = client.get("/api/config", headers={"X-Auth-Token": "s3cret-token"})
+    assert ok.status_code == 200 and ok.json()["auth_required"] is True
+    assert client.get("/api/config?token=s3cret-token").status_code == 200
+    assert client.get("/").status_code == 200
+
+
+def test_web_host_defaults_to_loopback_and_listeners_are_local():
+    """控制台与 start.sh 的 SGLang 默认只监听本机回环，避免局域网无鉴权暴露。"""
+    from pathlib import Path
+
+    root = Path(server.__file__).resolve().parent
+    start_sh = (root / "start.sh").read_text(encoding="utf-8", errors="replace")
+    deploy_sh = (root / "scripts" / "deploy_contest.sh").read_text(encoding="utf-8", errors="replace")
+    server_py = (root / "server.py").read_text(encoding="utf-8", errors="replace")
+    assert "--host 0.0.0.0" not in start_sh
+    assert 'SGLANG_HOST="${SGLANG_HOST:-127.0.0.1}"' in start_sh
+    assert '--host "$SGLANG_HOST"' in start_sh
+    assert "--host 127.0.0.1" in deploy_sh
+    assert 'WEB_HOST = os.environ.get("WEB_HOST", "127.0.0.1")' in server_py
+    assert 'os.environ.get("WEB_AUTH_TOKEN", "")' in server_py

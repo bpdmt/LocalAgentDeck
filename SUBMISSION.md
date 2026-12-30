@@ -76,7 +76,7 @@ bash start.sh                     # 起 SGLang(:30000) + 控制台(:8080)，Ctrl
 SGLANG_MODEL_PATH=/path/to/Qwen4-35B-Q4 SGLANG_EXTRA_ARGS="--mem-fraction-static 0.85" bash start.sh
 ```
 
-常用环境变量：`SGLANG_PORT(30000)` `WEB_PORT(8080)` `SGLANG_MODEL_PATH` `SGLANG_BASE_URL` `SGLANG_MODEL` `AGENT_WORKSPACE` `AGENT_KB_DIR` `AGENT_MAX_STEPS(8)` `AGENT_MAX_TOKENS(512)` `AGENT_MAX_CONCURRENT(2)` `AGENT_RUNS_DIR` `SGLANG_TIMEOUT(180)` `SGLANG_MEM_FRACTION(0.85)` `SGLANG_EXTRA_ARGS` `NO_LLM=1`。
+常用环境变量：`SGLANG_PORT(30000)` `WEB_PORT(8080)` `SGLANG_HOST(127.0.0.1)` `WEB_HOST(127.0.0.1)` `WEB_AUTH_TOKEN(可选访问令牌，默认关闭)` `SGLANG_MODEL_PATH` `SGLANG_BASE_URL` `SGLANG_MODEL` `AGENT_WORKSPACE` `AGENT_KB_DIR` `AGENT_MAX_STEPS(8)` `AGENT_MAX_TOKENS(512)` `AGENT_MAX_CONCURRENT(2)` `AGENT_RUNS_DIR` `SGLANG_TIMEOUT(180)` `SGLANG_MEM_FRACTION(0.85)` `SGLANG_EXTRA_ARGS` `NO_LLM=1`。控制台与 `start.sh` 的 SGLang 默认只监听 `127.0.0.1`；设置 `WEB_AUTH_TOKEN` 后 `/api/*` 需带 `X-Auth-Token` 头或 `?token=`（页面用 `/?token=<令牌>` 自动附带）。
 
 > `start.sh` 会自动探测常见模型目录（优先 `Qwen4-35B*` 且排除 FP8，其次 `DaisyRose-27B*`、本地兼容 `Qwen3-1.7B*`）和可 import sglang 的 Python；本地 WSL 验证环境（检测到 `/root/sglang-ht/venv`）自动附加 `--attention-backend triton --sampling-backend pytorch`，AMD 官方镜像环境默认带 `--mem-fraction-static 0.85 --enable-cache-report --enable-metrics`（可用 `SGLANG_EXTRA_ARGS` 覆盖）。
 
