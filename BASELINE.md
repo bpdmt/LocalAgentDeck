@@ -9,14 +9,18 @@
 |---|---|
 | 仓库 | `LocalAgentDeck/`（独立 git 仓库，分支 `main`） |
 | **远端仓库** | **https://github.com/bpdmt/LocalAgentDeck** （public，`origin` 已配置，`main` 已 push，2026-12-30） |
-| **官方登记 baseline commit** | **`de8e68f`** `feat: single-server concurrency check script + MI308X 35B results (1->8 clients, 45->193 tok/s)`（赛前最后功能提交，2026-12-30；报名时按赛事要求登记此 commit） |
+| **原登记 baseline commit** | **`de8e68f`** `feat: single-server concurrency check script + MI308X 35B results (1->8 clients, 45->193 tok/s)`（赛前最后功能提交，2026-12-30） |
+| 赛前提交序列（均在 `de8e68f` 之后、01-04 报名之前） | `de8e68f..9eeb0e2` 共 8 个提交：Windows/官方实例一键部署脚本（`deploy_contest.sh`/`deploy_contest.cmd`）、自动克隆引导（`bootstrap_contest.sh`）、mock 部署测试、文档与 baseline 登记；另有 2026-12-30 赛前文档/离线自检收口提交紧随 `9eeb0e2` 之后。**全部属赛前已有，不计赛期新增** |
+| **当前赛前 HEAD** | `9eeb0e2`（`feat: auto-clone repo in one-click deploy bootstrap`，2026-12-30；本轮文档收口提交为其后一个提交，以 `git rev-parse HEAD` 实际值为准） |
+| **官方 baseline（待 01-04 报名时回填）** | 2027-01-04 报名当日 `git rev-parse HEAD` 的 commit（预计为 `9eeb0e2` 之后的赛前最新提交）；报名完成后在本表新增/改写该值，并把 `release_check.py` 的 `CONTEST_BASELINE` 设为同一 commit |
 | 早期开发里程碑（非官方评审基线） | `038d33a` `baseline: LocalAgentDeck 本地最小闭环（SGLang 接入 + Agent 循环 + 知识库检索 + Web 控制台 + 并发/资源面板 + 前缀复用基准 + 场景模板）`（20 个文件） |
-| 赛期约定 | 01-11 开赛后的所有改动提交在 `de8e68f` 之后的 commit 上；提交评审时标注「赛期新增范围：`de8e68f..HEAD`」（若 01-04 报名前 HEAD 有变，以报名当日 HEAD 为官方 baseline 并在本文件回填） |
+| 赛期约定 | 01-11 开赛后的所有改动提交在**报名当日登记的官方 baseline** 之后；提交评审时标注「赛期新增范围：`<官方 baseline>..HEAD`」（未回填前临时对照：`de8e68f..HEAD`，其中全部为赛前提交） |
+| 仓库可见性（实测） | **public**（2026-12-30 通过 GitHub API 未认证查询 `GET /repos/bpdmt/LocalAgentDeck` 返回 HTTP 200、`private=false`）；赛前若改回私有，须在报名/提交前重新公开或按赛事要求提供访问方式，本文件不记录任何令牌 |
 
 ```bash
-# 查 baseline / 赛期新增 diff
-git -C LocalAgentDeck log --oneline
-git -C LocalAgentDeck diff --stat de8e68f..HEAD
+# 查 baseline / 赛期新增 diff（CONTEST_BASELINE 为 01-04 报名当日回填的官方 baseline）
+git -C LocalAgentDeck log --oneline de8e68f..HEAD
+git -C LocalAgentDeck diff --stat ${CONTEST_BASELINE:-de8e68f}..HEAD
 ```
 
 ## 2. 参考的既有工程（OllamaDeploy 控制台骨架）
