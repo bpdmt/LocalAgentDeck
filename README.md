@@ -119,7 +119,8 @@ bash scripts/deploy_contest.sh stop
 ```
 
 - 默认预算：主模型 `--mem-fraction-static 0.70`、小模型 `0.12`，单卡 48GB 留约 8GB 余量；支持 0.5B–4B 级小模型，小模型启动失败不阻塞主模型（`SMALL_REQUIRED=1` 可改为强依赖）。
-- Windows 本机可双击或命令行运行根目录 `deploy_contest.cmd`（`deploy_contest.cmd check`/`start`/`status`/`stop`）：它按 `%~dp0` 定位仓库，通过 WSL 执行同一个 `scripts/deploy_contest.sh`，并把 `BIG_MODEL_PATH`、`SMALL_MODEL_PATH`、`PYTHON_BIN`、`ENABLE_SMALL`、`START_CONSOLE`、`BIG_EXTRA_ARGS` 等环境变量传入 WSL；官方 Linux 实例上直接运行 `bash scripts/deploy_contest.sh start`。
+- Windows 本机可双击或命令行运行根目录 `deploy_contest.cmd`（`deploy_contest.cmd check`/`start`/`status`/`stop`）：它按 `%~dp0` 定位仓库，通过 WSL 执行同一个 `scripts/deploy_contest.sh`，并把 `BIG_MODEL_PATH`、`SMALL_MODEL_PATH`、`PYTHON_BIN`、`ENABLE_SMALL`、`START_CONSOLE`、`BIG_EXTRA_ARGS` 等环境变量传入 WSL。若 `deploy_contest.cmd` 所在目录不是仓库，它会自动 `git clone` 到同目录的 `LocalAgentDeck` 子目录再部署（`REPO_URL` 可覆盖仓库地址，私有仓库需带访问令牌；`LAD_REPO_DIR` 可指定克隆目标）。
+- 官方 Linux 实例上可用独立引导脚本一键克隆仓库并部署：把 `scripts/bootstrap_contest.sh` 复制到实例任意目录后执行 `bash bootstrap_contest.sh start`；脚本若不在仓库内会先克隆到 `~/LocalAgentDeck`（可用 `REPO_DIR` 指定），再调用 `scripts/deploy_contest.sh`。仓库已在手时直接运行 `bash scripts/deploy_contest.sh start`。
 - 不加载真实模型、不需要 GPU 的命令链路测试：`bash scripts/test_deploy_mock.sh`（用轻量 HTTP 服务模拟主/小模型与控制台，验证 `check → start → 幂等 start → status → stop`）。
 - 默认不联网：模型必须已在本地；仅开发期需要自动下载时显式设置 `ALLOW_DOWNLOAD=1` 与 `BIG_MODEL_ID`/`SMALL_MODEL_ID`（D1 从《开赛教学》抄模型 id；缺 `modelscope` 时会尝试 `pip install modelscope`，可用 `AUTO_INSTALL_DEPS=0` 关闭）。官方镜像自带 SGLang/ROCm 依赖，一键脚本负责探测与启动，不替换官方镜像，也不从零重装 GPU 驱动/torch。
 - 不需要小模型时 `ENABLE_SMALL=0`；只部署模型不起控制台时 `START_CONSOLE=0`。
