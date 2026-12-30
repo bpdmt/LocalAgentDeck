@@ -10,11 +10,32 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
+# 本机 PATH 精简时（如只有 venv Python、没有把 Git 加进 PATH）回退到常见 Git 安装位置
+_GIT_CANDIDATES = (
+    r"D:\Tools\MinGit\cmd\git.exe",
+    r"C:\Program Files\Git\cmd\git.exe",
+    r"C:\Program Files\Git\bin\git.exe",
+    r"C:\Program Files (x86)\Git\cmd\git.exe",
+)
+
+
+def _resolve_git() -> str:
+    found = shutil.which("git")
+    if found:
+        return found
+    for c in _GIT_CANDIDATES:
+        if Path(c).is_file():
+            return c
+    return "git"
+
+
+GIT = _resolve_git()
 # 官方登记 baseline（赛前最后功能提交 de8e68f）；可用环境变量 CONTEST_BASELINE 覆盖为报名时登记的 commit
 BASELINE = os.environ.get("CONTEST_BASELINE", "de8e68f")
 
@@ -43,29 +64,31 @@ def main() -> int:
     def add(name: str, ok: bool, detail: str = "") -> None:
         results.append((name, ok, detail.strip()))
 
+    print(f"[*] git = {GIT}")
+
     # 1) 提交物清单
     missing = [f for f in REQUIRED_FILES if not (HERE / f).is_file()]
     add("提交物/关键文件齐全", not missing, "缺少: " + ", ".join(missing) if missing else f"{len(REQUIRED_FILES)} 个文件都在")
 
     # 2) git 状态
-    rc, out = sh(["git", "status", "--porcelain"])
+    rc, out = sh([GIT, "status", "--porcelain"])
     dirty = [l for l in out.splitlines() if l.strip()]
     add("工作区干净（已全部提交）", rc == 0 and not dirty, f"未提交改动 {len(dirty)} 项: " + "; ".join(dirty[:3]) if dirty else "git status 干净")
 
     # 3) baseline 与 diff
-    rc, out = sh(["git", "cat-file", "-t", BASELINE])
+    rc, out = sh([GIT, "cat-file", "-t", BASELINE])
     add(f"baseline commit {BASELINE} 存在", rc == 0 and out.strip() == "commit", out.strip()[:80])
-    rc, out = sh(["git", "diff", "--stat", f"{BASELINE}..HEAD"])
+    rc, out = sh([GIT, "diff", "--stat", f"{BASELINE}..HEAD"])
     tail = out.strip().splitlines()[-1] if out.strip() else "(无差异)"
-    rc2, head = sh(["git", "log", "--oneline", "-1"])
+    rc2, head = sh([GIT, "log", "--oneline", "-1"])
     add("评审范围 diff 可生成", True, f"{BASELINE}..HEAD → {tail}；HEAD={head.strip()[:90]}")
 
     # 4) 与远端同步
-    rc, out = sh(["git", "rev-parse", "--short", "HEAD"])
+    rc, out = sh([GIT, "rev-parse", "--short", "HEAD"])
     local = out.strip()
-    rc2, out2 = sh(["git", "rev-parse", "--short", "origin/main"])
+    rc2, out2 = sh([GIT, "rev-parse", "--short", "origin/main"])
     remote = out2.strip()
-    rc3, _ = sh(["git", "remote", "get-url", "origin"])
+    rc3, _ = sh([GIT, "remote", "get-url", "origin"])
     if rc != 0 or rc2 != 0:
         add("远端 origin/main 同步", False, f"本地 {local or '?'} / origin/main {remote or '未配置'}（{out.strip() or out2.strip()}）")
     else:
