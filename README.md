@@ -2,7 +2,7 @@
 
 > Build on SGLang 线上黑客松（方向一 · Agent / 垂类应用）参赛项目的技术骨架
 > 目标：单张 GPU 上，用 **SGLang** 提供本地推理，在其上跑一个**离线可用**的多任务 Agent 控制台——派发任务 → 模型逐步思考并调用本地工具 → 结构化执行轨迹回放 → 最终答复。
-> **评审范围**：`038d33a..HEAD`（baseline `038d33a` 为赛前已有代码，2027-01-11 起的赛期新增均提交在其后；登记见 `BASELINE.md`）；远端仓库 https://github.com/bpdmt/LocalAgentDeck ；License：MIT。
+> **评审范围**：赛期新增 = `de8e68f..HEAD`（`de8e68f` 为赛前最后的功能提交，2026-12-30 单服务并发压测；早期里程碑 `038d33a` 仅作开发基线，两者均属赛前已有代码；报名时按赛事要求登记 baseline commit，详见 `BASELINE.md`）；远端仓库 https://github.com/bpdmt/LocalAgentDeck ；License：MIT。
 
 当前状态：**本地最小闭环已跑通**（WSL2 + RTX 5060 Ti 8GB + Qwen3-1.7B，4 步任务 2.9 秒完成，含写文件与读回确认）。
 
@@ -103,7 +103,7 @@ bash start.sh                 # 起 SGLang(:30000) + 控制台(:8080)，Ctrl+C �
 ### 3.2 赛期（AMD 48GB 卡 / 官方 SGLang 镜像）
 
 ```bash
-SGLANG_MODEL_PATH=/path/to/Qwen4-35B-AWQ SGLANG_EXTRA_ARGS="--mem-fraction-static 0.85" bash start.sh
+SGLANG_MODEL_PATH=/path/to/Qwen4-35B-Q4 SGLANG_EXTRA_ARGS="--mem-fraction-static 0.85" bash start.sh
 ```
 （AMD 环境用镜像自带默认 attention/sampling 后端，不要带本地那条 `triton/pytorch` 参数；`start.sh` 在非 `/root/sglang-ht` 环境会自动留空 `SGLANG_EXTRA_ARGS`。）
 
@@ -215,7 +215,7 @@ cd LocalAgentDeck
 - [x] 多任务并发：`server.py` 信号量并发上限 + `queued`/`queue_position` 排队 + `/api/stats` 资源面板（显存/KV/吞吐/缓存命中）+ 前端「运行状态」面板与「并发演示 ×3」按钮（2026-12-30 实测：2 跑 1 排队、KV 49%、GPU 97%、~150 tok/s；并新增 run_python 系统命令护栏）
 - [x] 控制台前端的任务列表加「场景模板」按钮（告警处置 / 发布检查 / 交接摘要）（2026-12-30 实测通过，见 5.3）
 - [x] 90 秒演示视频脚本（`../Build-on-SGLang-90秒演示视频分镜.md`，7 镜逐秒；录制待赛期 35B 环境）
-- [x] 登记 baseline commit：`038d33a`（见 `BASELINE.md`）；本仓库为独立 git 仓库，赛期改动提交在其后
+- [x] 登记 baseline commit：`de8e68f`（赛前最后功能提交；早期里程碑 `038d33a`，见 `BASELINE.md`）；本仓库为独立 git 仓库，赛期改动提交在其后
 - [x] 单元测试 `tests/`（78 passed）与离线自检 `scripts/offline_check.py`（静态 + --live 均 PASS）（2026-12-30）
 - [x] 多轮会话复用基准 `bench_prefix.py --mode multiturn`（TTFT 229.3→27.2ms、8.43×、每轮省 ~2367 prefill tokens，2026-12-30）
 - [x] 提交版说明文档 `SUBMISSION.md`（架构/启动/演示路径/实测数据/赛期新增清单/限制，2026-12-30）

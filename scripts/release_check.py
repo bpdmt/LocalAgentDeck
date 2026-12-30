@@ -8,13 +8,14 @@
 """
 from __future__ import annotations
 
-import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-BASELINE = "038d33a"
+# 官方登记 baseline（赛前最后功能提交 de8e68f）；可用环境变量 CONTEST_BASELINE 覆盖为报名时登记的 commit
+BASELINE = os.environ.get("CONTEST_BASELINE", "de8e68f")
 
 REQUIRED_FILES = [
     "README.md", "SUBMISSION.md", "BASELINE.md", "LICENSE", "start.sh", "server.py",
@@ -56,7 +57,7 @@ def main() -> int:
     rc, out = sh(["git", "diff", "--stat", f"{BASELINE}..HEAD"])
     tail = out.strip().splitlines()[-1] if out.strip() else "(无差异)"
     rc2, head = sh(["git", "log", "--oneline", "-1"])
-    add("评审范围 diff 可生成", True, f"038d33a..HEAD → {tail}；HEAD={head.strip()[:90]}")
+    add("评审范围 diff 可生成", True, f"{BASELINE}..HEAD → {tail}；HEAD={head.strip()[:90]}")
 
     # 4) 与远端同步
     rc, out = sh(["git", "rev-parse", "--short", "HEAD"])

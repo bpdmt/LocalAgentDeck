@@ -15,7 +15,7 @@ COPY tests/ /app/tests/
 COPY server.py run_demo.py bench_prefix.py start.sh requirements.txt README.md SUBMISSION.md BASELINE.md LICENSE /app/
 ENV SGLANG_PORT=30000 \
     WEB_PORT=8080 \
-    SGLANG_MODEL_PATH=/models/Qwen4-35B-AWQ \
+    SGLANG_MODEL_PATH=/models/Qwen4-35B-Q4 \
     SGLANG_EXTRA_ARGS="--mem-fraction-static 0.85 --enable-metrics --enable-cache-report"
 EXPOSE 8080
 CMD ["bash", "start.sh"]

@@ -2,7 +2,7 @@
 
 > 赛道：Build on SGLang 线上黑客松 · **方向一（Agent / 垂类应用）**
 > 作品名：**LocalAgent Deck —— SGLang 本地多 Agent 控制台**
-> 评审基线：baseline commit `038d33a`（2026-12-30）；赛期改动见 `git log 038d33a..HEAD`
+> 评审基线：官方登记 baseline commit `de8e68f`（赛前最后功能提交，2026-12-30）；早期开发里程碑 `038d33a` 属于赛前已有；赛期新增见 `git log de8e68f..HEAD`（以报名时 `BASELINE.md` 登记的 commit 为准）
 > 状态标记：`【赛期回填】` 表示需在 2027-01-11 拿到 AMD 48GB 卡 / Qwen4-35B 后复测填入的数字
 
 ---
@@ -55,7 +55,7 @@ bash start.sh                     # 起 SGLang(:30000) + 控制台(:8080)，Ctrl
 赛期（AMD 官方 SGLang 镜像 + 48GB 卡）：
 
 ```bash
-SGLANG_MODEL_PATH=/path/to/Qwen4-35B-AWQ SGLANG_EXTRA_ARGS="--mem-fraction-static 0.85" bash start.sh
+SGLANG_MODEL_PATH=/path/to/Qwen4-35B-Q4 SGLANG_EXTRA_ARGS="--mem-fraction-static 0.85" bash start.sh
 ```
 
 常用环境变量：`SGLANG_PORT(30000)` `WEB_PORT(8080)` `SGLANG_MODEL_PATH` `SGLANG_BASE_URL` `SGLANG_MODEL` `AGENT_WORKSPACE` `AGENT_KB_DIR` `AGENT_MAX_STEPS(8)` `AGENT_MAX_CONCURRENT(2)` `AGENT_RUNS_DIR` `SGLANG_EXTRA_ARGS` `NO_LLM=1`。
@@ -65,7 +65,7 @@ SGLANG_MODEL_PATH=/path/to/Qwen4-35B-AWQ SGLANG_EXTRA_ARGS="--mem-fraction-stati
 **复现与自检命令**
 
 ```bash
-python -m pytest tests -q                         # 80 passed（不需要推理服务）
+python -m pytest tests -q                         # 84 passed（不需要推理服务）
 python scripts/offline_check.py                   # 离线静态扫描
 python scripts/offline_check.py --live            # 启动后运行时检查
 python scripts/smoke_e2e.py                       # 端到端复验（模板/并发/护栏/基准 → results/verify_report.md）
@@ -93,7 +93,7 @@ python bench_prefix.py --mode all                 # 多会话共享前缀 + 多�
 | 前缀复用基准（8 会话，前缀 ~2350 tokens） | 独立前缀 TTFT 206.5ms → 共享前缀热命中 24.0ms（**8.6×**），命中率 99%，cached 2350 tok |
 | 多轮会话复用基准（3 会话 × 4 轮） | 无复用热轮 229.3ms → 会话复用热轮 27.2ms（**8.43×**），命中率 98%，每轮省 ~2367 prefill tokens |
 | 安全护栏 | 要求 `os.system("echo hacked")` → `[ToolError] run_python 仅用于纯计算/数据处理…`，未执行 |
-| 单元测试 | `tests/` **80 passed**（约 2s） |
+| 单元测试 | `tests/` **84 passed**（约 2s） |
 | 离线自检 | 静态 PASS + `--live` PASS |
 | 轨迹落盘回放 | 任务 → `results/runs/92015b4b.json` → 重启控制台自动读回，`events=action,observation,action,final` |
 
@@ -120,15 +120,19 @@ python bench_prefix.py --mode all                 # 多会话共享前缀 + 多�
 
 > 说明：本实例为赛前预验环境（MI308X 192GB），与赛期环境（每队 1 个实例含 2 张 AMD Radeon PRO W7900D 48GB，其中 1 张跑 AMD 预置 Local Agent，队伍实际使用 1 张 48GB 卡）不同；35B FP8 57G 放不下 48GB 单卡，赛期按官方统一镜像的 Qwen4-35B Q4 权重（方向二固定 Q4，不得更换模型/量化/剪枝）或方向一允许的更低量化版重测，届时把本节数字替换为赛期卡实测。
 
-## 7. 赛期新增清单（相对 baseline `038d33a`）
+## 7. 赛期新增清单（官方 baseline `de8e68f` 之后，01-11 ~ 01-15）
+
+> 评审只看赛期 5 天内新增，以下为赛期要做的增量；赛前已有的全部功能属 baseline，不计入赛期新增分。
 
 | 类别 | 赛期新增（01-11 ~ 01-15） | 状态 |
 |---|---|---|
-| 适配 | `start.sh` 指向 Qwen4-35B 量化版权重复验；AMD 官方镜像内运行 | 待赛期 |
-| 文档 | 本文件 6 节数据回填、录 90 秒视频、Dockerfile 基础镜像 digest | 待赛期 |
-| 可选支线 | 方向二：1–2 个有效 issue/PR（ROCm 文档/脚本瑕疵） | 待评估 |
+| 功能增量① | 针对 35B Q4 实测暴露的问题做增强（多轮追问/引用校验/失败重试可视化之一，从 D1 实测选） | 待赛期 |
+| 功能增量② | 面向真实值班场景的新交互/新模板/审计导出（支撑用户价值与创意评分） | 待赛期 |
+| 适配 | `start.sh` 指向官方统一镜像 Qwen4-35B Q4 复验；断网启动 | 待赛期 |
+| 文档/视频 | 6 节赛期数据回填、90 秒视频、Dockerfile 统一镜像 digest | 待赛期 |
+| 可选支线 | 方向二：Dockerfile + 1–2 个有效 issue/PR（草稿见 `../方向二-SGLang-issue草稿.md`） | 待评估 |
 
-**baseline 之前已完成**（`038d33a` 及更早）：SGLang 接入、Agent 主循环、7 个本地工具 + 沙箱护栏、知识库 4 篇 + BM25、控制台单页、并发排队、资源面板、前缀基准 + 卡片、场景模板、轨迹落盘回放、80 个单测、离线自检。
+**赛前已有（baseline `de8e68f` 及更早，不计赛期新增）**：SGLang 接入、Agent 主循环、7 个本地工具 + 沙箱护栏、知识库 4 篇 + BM25、控制台单页、并发排队、资源面板（含 AMD `rocm-smi`/sysfs 适配）、前缀基准 + 卡片、场景模板、轨迹落盘回放、84 个单测、离线自检、单服务并发压测脚本、MI308X 35B 预验数据与文档。早期里程碑 `038d33a` 为最小闭环基线。
 
 ## 8. 目录结构
 
@@ -141,10 +145,10 @@ LocalAgentDeck/
 ├── bench_prefix.py   前缀复用基准（--mode prefix|multiturn|all）
 ├── run_demo.py       命令行演示（打印逐 step trace）
 ├── scripts/offline_check.py   离线自检
-├── tests/            80 个 pytest 用例
+├── tests/            84 个 pytest 用例
 ├── results/          prefix_bench.* · prefix_multiturn.* · runs/（运行时，已 .gitignore）
 ├── start.sh          一键启动     Dockerfile  离线交付草案
-├── BASELINE.md       baseline 登记（038d33a）
+├── BASELINE.md       baseline 登记（de8e68f）
 └── README.md         开发文档与实测记录
 ```
 
@@ -157,7 +161,7 @@ LocalAgentDeck/
 
 ## 10. 提交物核对（01-15 24:00 前）
 
-- [x] 代码仓库 + 评审 commit（标明 baseline `038d33a`）→ **https://github.com/bpdmt/LocalAgentDeck**（public，2026-12-30 已 push `main`，commit `a3f74d8`）
+- [x] 代码仓库 + 评审 commit（baseline `de8e68f`，报名时以 `BASELINE.md` 登记为准）→ **https://github.com/bpdmt/LocalAgentDeck**（public，2026-12-30 已 push `main`）
 - [ ] 90 秒演示视频 → 分镜已定稿，待赛期 35B 环境录制
 - [x] 说明文档（本文件 + `README.md` + `start.sh` 一键启动脚本）
 - [ ] 方向二 Dockerfile + 权重（仅选做方向二时）

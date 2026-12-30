@@ -9,14 +9,14 @@
 |---|---|
 | 仓库 | `LocalAgentDeck/`（独立 git 仓库，分支 `main`） |
 | **远端仓库** | **https://github.com/bpdmt/LocalAgentDeck** （public，`origin` 已配置，`main` 已 push，2026-12-30） |
-| **baseline commit** | **`038d33a`** `baseline: LocalAgentDeck 本地最小闭环（SGLang 接入 + Agent 循环 + 知识库检索 + Web 控制台 + 并发/资源面板 + 前缀复用基准 + 场景模板）` |
-| 提交内容 | 20 个文件：`agent/`（client / tools / kb / loop）、`kb/` 4 篇演示手册、`web/index.html`、`server.py`、`run_demo.py`、`bench_prefix.py`、`start.sh`、`Dockerfile`、`results/prefix_bench.*`、`README.md` |
-| 赛期约定 | 01-11 开赛后的所有改动提交在 baseline 之后的 commit 上；提交评审时在 README 顶部标注「评审范围：`038d33a..HEAD`」 |
+| **官方登记 baseline commit** | **`de8e68f`** `feat: single-server concurrency check script + MI308X 35B results (1->8 clients, 45->193 tok/s)`（赛前最后功能提交，2026-12-30；报名时按赛事要求登记此 commit） |
+| 早期开发里程碑（非官方评审基线） | `038d33a` `baseline: LocalAgentDeck 本地最小闭环（SGLang 接入 + Agent 循环 + 知识库检索 + Web 控制台 + 并发/资源面板 + 前缀复用基准 + 场景模板）`（20 个文件） |
+| 赛期约定 | 01-11 开赛后的所有改动提交在 `de8e68f` 之后的 commit 上；提交评审时标注「赛期新增范围：`de8e68f..HEAD`」（若 01-04 报名前 HEAD 有变，以报名当日 HEAD 为官方 baseline 并在本文件回填） |
 
 ```bash
 # 查 baseline / 赛期新增 diff
 git -C LocalAgentDeck log --oneline
-git -C LocalAgentDeck diff --stat 038d33a..HEAD
+git -C LocalAgentDeck diff --stat de8e68f..HEAD
 ```
 
 ## 2. 参考的既有工程（OllamaDeploy 控制台骨架）
