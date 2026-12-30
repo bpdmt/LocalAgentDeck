@@ -264,3 +264,16 @@ cd LocalAgentDeck
 原始结果：`results/prefix_bench_35b.md/.json`、`results/prefix_multiturn_35b.md/.json`（1.7B 的赛前结果仍保留在 `results/prefix_bench.*` / `prefix_multiturn.*`）。35B 是 MoE（3B 激活），prefill 快、TTFT 地板受调度开销影响，因此加速倍数小于 1.7B，但 cached tokens 占比同样达到 97%。
 
 推送后本地复跑 `scripts/release_check.py` 结果 **7/7 项 PASS**（含远端 `origin/main` 同步、工作区干净、84 passed）。
+
+### 8.5 单服务并发压测（`scripts/concurrency_check.py`，2026-12-30 MI308X）
+
+只起一个 SGLang 服务，用 1/2/4/8 路并发客户端各发 6 个请求（`max_tokens=48`）：
+
+| 并发客户端数 | 成功/总数 | 墙钟(s) | 总吞吐(tok/s) | 延迟 p50(s) | 延迟 p95(s) |
+|---|---|---|---|---|---|
+| 1 | 6/6 | 6.404 | 44.97 | 0.959 | 1.605 |
+| 2 | 6/6 | 3.417 | 84.29 | 1.136 | 1.154 |
+| 4 | 6/6 | 2.436 | 118.21 | 1.272 | 1.282 |
+| 8 | 6/6 | 1.495 | 192.68 | 1.481 | 1.491 |
+
+8 路并发吞吐为 1 路的 **4.28×**（44.97 → 192.68 tok/s），全部成功；p50 延迟只从 0.96s 升到 1.48s，说明单 SGLang 实例的 continuous batching 能有效吃满并发，不需要（也不应该）起第二个 35B 服务。原始结果：`results/concurrency_check.md/.json`。

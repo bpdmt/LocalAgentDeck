@@ -1,0 +1,66 @@
+{
+  "run_at": "2026-12-30T00:20:02+00:00",
+  "base_url": "http://127.0.0.1:30000/v1",
+  "model": "default",
+  "max_tokens": 48,
+  "requests": 6,
+  "tag": "mi308x_35b_fp8",
+  "levels": [
+    {
+      "concurrency": 1,
+      "requests": 6,
+      "ok": 6,
+      "failed": 0,
+      "wall_s": 6.404,
+      "completion_tokens": 288,
+      "prompt_tokens": 204,
+      "throughput_tok_s": 44.97,
+      "latency_p50_s": 0.9594,
+      "latency_p95_s": 1.6048,
+      "latency_mean_s": 1.067,
+      "errors": []
+    },
+    {
+      "concurrency": 2,
+      "requests": 6,
+      "ok": 6,
+      "failed": 0,
+      "wall_s": 3.417,
+      "completion_tokens": 288,
+      "prompt_tokens": 204,
+      "throughput_tok_s": 84.29,
+      "latency_p50_s": 1.1361,
+      "latency_p95_s": 1.1535,
+      "latency_mean_s": 1.138,
+      "errors": []
+    },
+    {
+      "concurrency": 4,
+      "requests": 6,
+      "ok": 6,
+      "failed": 0,
+      "wall_s": 2.436,
+      "completion_tokens": 288,
+      "prompt_tokens": 204,
+      "throughput_tok_s": 118.21,
+      "latency_p50_s": 1.2715,
+      "latency_p95_s": 1.2819,
+      "latency_mean_s": 1.2378,
+      "errors": []
+    },
+    {
+      "concurrency": 8,
+      "requests": 6,
+      "ok": 6,
+      "failed": 0,
+      "wall_s": 1.495,
+      "completion_tokens": 288,
+      "prompt_tokens": 204,
+      "throughput_tok_s": 192.68,
+      "latency_p50_s": 1.4805,
+      "latency_p95_s": 1.4911,
+      "latency_mean_s": 1.4808,
+      "errors": []
+    }
+  ]
+}

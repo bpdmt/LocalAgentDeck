@@ -8,7 +8,7 @@ FROM <AMD 官方 SGLang 镜像>:<tag>@<digest 赛期回填>
 WORKDIR /app
 COPY agent/ /app/agent/
 COPY kb/ /app/kb/
-COPY results/prefix_bench.json results/prefix_bench.md results/prefix_multiturn.json results/prefix_multiturn.md results/prefix_bench_35b.json results/prefix_bench_35b.md results/prefix_multiturn_35b.json results/prefix_multiturn_35b.md /app/results/
+COPY results/prefix_bench.json results/prefix_bench.md results/prefix_multiturn.json results/prefix_multiturn.md results/prefix_bench_35b.json results/prefix_bench_35b.md results/prefix_multiturn_35b.json results/prefix_multiturn_35b.md results/concurrency_check.json results/concurrency_check.md /app/results/
 COPY web/ /app/web/
 COPY scripts/ /app/scripts/
 COPY tests/ /app/tests/
