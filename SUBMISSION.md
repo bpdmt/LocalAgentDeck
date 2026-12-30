@@ -2,7 +2,7 @@
 
 > 赛道：Build on SGLang 线上黑客松 · **方向一（Agent / 垂类应用）**
 > 作品名：**LocalAgent Deck —— SGLang 本地多 Agent 控制台**
-> 评审基线：原登记 baseline commit `de8e68f`（赛前最后功能提交，2026-12-30）；`de8e68f` 之后到当前赛前 HEAD `9eeb0e2`（及本轮文档收口提交）均为**赛前提交**（部署脚本/自动克隆/文档收口），同属赛前已有；**2027-01-04 报名当日 HEAD 作为官方 baseline** 并回填 `BASELINE.md`；赛期新增 = 官方 baseline..赛期 HEAD（当前对照可用 `git log de8e68f..HEAD`）。早期开发里程碑 `038d33a` 属于赛前已有
+> 评审基线：原登记 baseline commit `de8e68f`（赛前最后功能提交，2026-12-30）；`de8e68f` 之后到当前赛前 HEAD（以 `git rev-parse --short HEAD` / `BASELINE.md` 为准，含部署脚本/自动克隆/安全与文档收口提交）均为**赛前提交**，同属赛前已有；**2027-01-04 报名当日 HEAD 作为官方 baseline** 并回填 `BASELINE.md`；赛期新增 = 官方 baseline..赛期 HEAD（当前对照可用 `git log de8e68f..HEAD`）。早期开发里程碑 `038d33a` 属于赛前已有
 > 状态标记：`【赛期回填】` 表示需在 2027-01-11 拿到 AMD 48GB 卡 / Qwen4-35B 后复测填入的数字
 
 ---
@@ -38,11 +38,11 @@ SGLang launch_server :30000（Qwen4-35B 量化版）   ├ list_dir / read_file 
 | 点 | 说明 |
 |---|---|
 | JSON 动作协议 | 模型每轮只输出 `{"thought","action","args"}`，解析器容忍前后废话与代码块，跨模型通用、离线可调试 |
-| 工具沙箱 | 文件操作 `resolve()` 限制在 `workspace/`（含符号链接越界拦截）；`calc` 走 AST 白名单；`run_python` 正则拦截 `os.system / subprocess / socket / __import__` 等系统调用（实测 1.7B 会尝试越权，已被 `[ToolError]` 拦下） |
+| 工具沙箱 | 文件操作 `resolve()` 限制在 `workspace/`（含符号链接越界拦截）；`calc` 走 AST 白名单（`factorial` 参数上限 1000）；`run_python` 三层防护：正则拦截 + AST 白名单（禁止危险模块/dunder/内省）+ 子进程内覆盖 `open/__import__`（只允许 workspace 相对路径和纯计算模块），加 20s 超时，临时脚本使用唯一文件名并清理 |
 | 并发与资源面板 | 信号量限流：超出并发上限任务 `queued` + `queue_position`，补位自动转 `running`；`/api/stats` 聚合控制台队列 + `nvidia-smi` + SGLang `/metrics`（KV 占用、运行/排队请求、吞吐、缓存命中） |
 | 会话级前缀复用 | ① `bench_prefix.py` 对比「每会话独立前缀」vs「共享长前缀」：TTFT 206.5ms → 24.0ms（8.6×），命中率 99%；② 多轮会话基准：历史追加 vs 每轮重拼，TTFT 229.3ms → 27.2ms（8.43×），每轮省 ~2367 prompt tokens prefill；③ 对比卡片可一键在控制台实时复跑 |
 | 审计回放 | 任务结束落盘 `results/runs/<id>.json`（events/answer/usage），控制台重启自动读回，逐 step 轨迹直接回看 |
-| 离线可得性 | 页面/脚本/后端无任何外网 URL 或 CDN；`scripts/offline_check.py` 静态扫描 + `--live` 运行时核对，双 PASS |
+| 离线可得性 | 页面/后端无任何外网 URL 或 CDN；全仓库仅 `scripts/bootstrap_contest.sh` 保留默认 GitHub 克隆地址（仅本地仓库缺失且显式执行自动克隆时才会访问，默认运行路径不联网），`scripts/offline_check.py` 对该引导脚本精准豁免；静态扫描 + `--live` 运行时核对双 PASS |
 
 ## 4. 一键启动（离线）
 
@@ -76,14 +76,14 @@ bash start.sh                     # 起 SGLang(:30000) + 控制台(:8080)，Ctrl
 SGLANG_MODEL_PATH=/path/to/Qwen4-35B-Q4 SGLANG_EXTRA_ARGS="--mem-fraction-static 0.85" bash start.sh
 ```
 
-常用环境变量：`SGLANG_PORT(30000)` `WEB_PORT(8080)` `SGLANG_MODEL_PATH` `SGLANG_BASE_URL` `SGLANG_MODEL` `AGENT_WORKSPACE` `AGENT_KB_DIR` `AGENT_MAX_STEPS(8)` `AGENT_MAX_CONCURRENT(2)` `AGENT_RUNS_DIR` `SGLANG_EXTRA_ARGS` `NO_LLM=1`。
+常用环境变量：`SGLANG_PORT(30000)` `WEB_PORT(8080)` `SGLANG_MODEL_PATH` `SGLANG_BASE_URL` `SGLANG_MODEL` `AGENT_WORKSPACE` `AGENT_KB_DIR` `AGENT_MAX_STEPS(8)` `AGENT_MAX_TOKENS(512)` `AGENT_MAX_CONCURRENT(2)` `AGENT_RUNS_DIR` `SGLANG_TIMEOUT(180)` `SGLANG_MEM_FRACTION(0.85)` `SGLANG_EXTRA_ARGS` `NO_LLM=1`。
 
-> 本地 WSL 验证环境专用参数（`--attention-backend triton --sampling-backend pytorch`）由 `start.sh` 在检测到 `/root/sglang-ht/venv` 时自动附加；AMD 镜像环境不会带。
+> `start.sh` 会自动探测常见模型目录（优先 `Qwen4-35B*` 且排除 FP8，其次 `DaisyRose-27B*`、本地兼容 `Qwen3-1.7B*`）和可 import sglang 的 Python；本地 WSL 验证环境（检测到 `/root/sglang-ht/venv`）自动附加 `--attention-backend triton --sampling-backend pytorch`，AMD 官方镜像环境默认带 `--mem-fraction-static 0.85 --enable-cache-report --enable-metrics`（可用 `SGLANG_EXTRA_ARGS` 覆盖）。
 
 **复现与自检命令**
 
 ```bash
-python -m pytest tests -q                         # 93 passed（2026-12-30 Windows 实测）
+python -m pytest tests -q                         # 102 passed, 1 skipped（2026-12-30 Windows 实测）
 python scripts/offline_check.py                   # 离线静态扫描
 python scripts/offline_check.py --live            # 启动后运行时检查
 python scripts/smoke_e2e.py                       # 端到端复验（模板/并发/护栏/基准 → results/verify_report.md）
@@ -111,7 +111,7 @@ python bench_prefix.py --mode all                 # 多会话共享前缀 + 多�
 | 前缀复用基准（8 会话，前缀 ~2350 tokens） | 独立前缀 TTFT 206.5ms → 共享前缀热命中 24.0ms（**8.6×**），命中率 99%，cached 2350 tok |
 | 多轮会话复用基准（3 会话 × 4 轮） | 无复用热轮 229.3ms → 会话复用热轮 27.2ms（**8.43×**），命中率 98%，每轮省 ~2367 prefill tokens |
 | 安全护栏 | 要求 `os.system("echo hacked")` → `[ToolError] run_python 仅用于纯计算/数据处理…`，未执行 |
-| 单元测试 | `tests/` **93 passed**（约 2s） |
+| 单元测试 | `tests/` **102 passed, 1 skipped**（约 2s） |
 | 离线自检 | 静态 PASS + `--live` PASS |
 | 轨迹落盘回放 | 任务 → `results/runs/92015b4b.json` → 重启控制台自动读回，`events=action,observation,action,final` |
 
@@ -140,15 +140,15 @@ python bench_prefix.py --mode all                 # 多会话共享前缀 + 多�
 
 ## 7. 赛期新增清单（官方 baseline 之后，01-11 ~ 01-15）
 
-> 评审只看赛期 5 天内新增，以下为赛期要做的增量；赛前已有的全部功能（原登记 `de8e68f` 及之后到 01-04 报名当日 HEAD 的赛前提交）属 baseline，不计入赛期新增分。以下两个候选**均为赛期 01-11 后开发，赛前只定方案不提前实现**；D1 实测后按 7.1 的触发条件定稿，D2/D3 落地，保证赛期新增 diff 有 2 项肉眼可见的功能。
+> 评审只看赛期 5 天内新增，以下为赛期要做的增量；赛前已有的全部功能（原登记 `de8e68f` 及之后到 01-04 报名当日 HEAD 的赛前提交）属 baseline，不计入赛期新增分。以下两个候选**均为赛期 01-11 后开发，赛前只定方案不提前实现**；D1 实测后按 7.1 的触发条件定稿，D2/D3 落地，保证赛期新增 diff 有 2 项肉眼可见的功能。**详细到小时级的执行手册、分工、验收/回滚与视频脚本见 `CONTEST_PLAN.md`。**
 
 | 类别 | 赛期新增（01-11 ~ 01-15） | 状态 |
 |---|---|---|
 | 功能增量①：答案引用校验 + 失败重试可视化 | 见 7.1「功能增量①」 | 待赛期（不提前实现） |
 | 功能增量②：值班审计导出 + 新场景模板 | 见 7.1「功能增量②」 | 待赛期（不提前实现） |
 | 适配 | `deploy_contest.sh` 指向官方统一镜像 Qwen4-35B Q4 复验；断网启动 + `offline_check.py --live` | 待赛期 |
-| 文档/视频 | 6 节赛期数据回填、90 秒视频（按 7.3 检查表）、Dockerfile 统一镜像 digest | 待赛期 |
-| 可选支线 | 方向二：Dockerfile + 1–2 个有效 issue/PR（草稿见 `../方向二-SGLang-issue草稿.md`） | 待评估 |
+| 文档/视频 | 6 节赛期数据回填、90 秒视频（按 7.3 与 `CONTEST_PLAN.md` 检查表）、方向二 Dockerfile 统一镜像 digest（仅选方向二时） | 待赛期 |
+| 可选支线 | 方向二：Dockerfile（FROM 官方统一镜像并发 digest）+ 1–2 个有效 issue/PR（草稿见 `../方向二-SGLang-issue草稿.md`；按当前中文规则不提交模型权重） | 待评估 |
 
 ### 7.1 两个赛期功能增量候选（01-11 D1 实测后定稿，D2/D3 开发）
 
@@ -191,7 +191,7 @@ python bench_prefix.py --mode all                 # 多会话共享前缀 + 多�
 - **预估工时**：0.5–1 人日（导出接口 + 按钮约 0.3 天，模板文案与检索词约 0.2 天，单测约 0.2 天，录屏与文档同步约 0.2 天）。
 - **回退**：导出是只读附带能力，不改任务执行与轨迹落盘格式，接口异常时前端隐藏按钮即可；新模板是 `web/index.html` 模板数组与 `server.py` 模板表中的一个独立条目，可单独 `git revert` 该 `feat:` 提交。
 
-**赛前已有（baseline 及更早，不计赛期新增）**：SGLang 接入、Agent 主循环、7 个本地工具 + 沙箱护栏、知识库 4 篇 + BM25、控制台单页、并发排队、资源面板（含 AMD `rocm-smi`/sysfs 适配）、前缀基准 + 卡片、场景模板、轨迹落盘回放、93 passed 单测、离线自检（仅精准豁免 `scripts/bootstrap_contest.sh`）、单服务并发压测脚本、MI308X 35B 预验数据与文档、一键部署与自动克隆（`deploy_contest.sh/.cmd`、`bootstrap_contest.sh`）。早期里程碑 `038d33a` 为最小闭环基线。
+**赛前已有（baseline 及更早，不计赛期新增）**：SGLang 接入、Agent 主循环、7 个本地工具 + 沙箱护栏、知识库 4 篇 + BM25、控制台单页、并发排队、资源面板（含 AMD `rocm-smi`/sysfs 适配）、前缀基准 + 卡片、场景模板、轨迹落盘回放、102 passed, 1 skipped 单测、离线自检（仅精准豁免 `scripts/bootstrap_contest.sh`）、单服务并发压测脚本、MI308X 35B 预验数据与文档、一键部署与自动克隆（`deploy_contest.sh/.cmd`、`bootstrap_contest.sh`）。早期里程碑 `038d33a` 为最小闭环基线。
 
 ### 7.2 赛期执行时间表（2027-01-11 ~ 01-15，每日出口标准 + 风险应对）
 
@@ -203,7 +203,7 @@ python bench_prefix.py --mode all                 # 多会话共享前缀 + 多�
 | **1/12 D2** | 35B Q4 接入主流程（`deploy_contest.sh` / `start.sh` 指向 Q4 权重）；处理 35B 输出问题（think 段清洗、JSON 动作解析重试、`AGENT_MAX_STEPS` 调整）；按 §7.1 触发条件确认并开发**功能增量①**（独立 `feat:` 提交）；`python scripts/smoke_e2e.py` 全绿；记录三模板耗时/tokens/命中章节并回填 §6.1 | 三条值班模板全 `done` 且引用行号正确；功能增量① 提交并 push；`release_check.py` 全 PASS | 每日 `git push origin main`；改完先跑定向 pytest 再全量 |
 | **1/13 D3** | 采集 35B Q4 并发/资源面板/前缀复用数据：`AGENT_MAX_CONCURRENT` 2→3→4 各跑「并发演示 ×3/×6」留 `/api/stats` 峰值；`python bench_prefix.py --mode all`（或控制台卡片）更新 `results/`；`python scripts/offline_check.py --live`；开发**功能增量②**（独立 `feat:` 提交）；控制台 UI 1080p 巡检（场景模板、资源面板、前缀卡片、轨迹时间线） | 35B Q4 并发/前缀数据齐全；功能增量② 提交并 push；`release_check.py` 全 PASS | 两份增量分开提交，便于回退与评审 diff 阅读 |
 | **1/14 D4** | 方向二决策：只有时间充裕且官方镜像已验证时才交 Dockerfile（不做则推理优化项 0 分，不影响 85% 主分）；按 §7.3 录制 90 秒视频 v1；回填 `SUBMISSION.md` 全部 `【赛期回填】` 与 §6.1 赛期实测表、§10 提交物勾选；**开始实例外备份**：代码已 push、`results/`/录屏原片/日志/权重获取说明传到网盘或魔搭；收组委会 01-14 提醒后复核一次备份 | 视频 v1 成片 ≤90s 且口播/字幕数字一致；`SUBMISSION.md` 无遗留未填的赛期数据位；实例外有备份 | 备份从 D4 开始，不等截止日 |
-| **1/15 D5** | 代码冻结（只修提交相关文档）；断网环境自测 `bash scripts/deploy_contest.sh start`（或 `start.sh`）+ `python scripts/smoke_e2e.py` + `python scripts/offline_check.py --live`；`python scripts/release_check.py` 全项 PASS；生成评审 diff 存档 `git diff --stat <官方 baseline>..HEAD > review_diff.txt` 并贴进提交说明；提交物核对：①代码仓库+评审 commit ②90 秒视频 ③说明文档（含一键启动脚本）④（仅方向二）Dockerfile（`FROM` 统一镜像 + digest）+ 权重或获取说明；规则口径群内确认（中文规则页 vs 英文页权重冲突，默认最严口径都备）；截止前 2 小时再双备代码与权重；**1/15 24:00 前完成提交并保存回执/截图** | 提交回执已保存；实例外有完整备份；`release_check.py` 全 PASS | 24:00 起算力释放、数据清空 |
+| **1/15 D5** | 代码冻结（只修提交相关文档）；断网环境自测 `bash scripts/deploy_contest.sh start`（或 `start.sh`）+ `python scripts/smoke_e2e.py` + `python scripts/offline_check.py --live`；`python scripts/release_check.py` 全项 PASS；生成评审 diff 存档 `git diff --stat <官方 baseline>..HEAD > review_diff.txt` 并贴进提交说明；提交物核对：①代码仓库+评审 commit ②90 秒视频 ③说明文档（含一键启动脚本）④（仅方向二）Dockerfile（`FROM` 统一镜像 + digest）；按当前中文规则方向二不需要提交模型权重，赛前在群内再确认一次口径并按最严口径准备获取说明；截止前 2 小时再双备代码与视频/文档；**1/15 24:00 前完成提交并保存回执/截图** | 提交回执已保存；实例外有完整备份；`release_check.py` 全 PASS | 24:00 起算力释放、数据清空 |
 | **1/16–1/17** | 1/16 无需操作（离线检查 → 方向二 benchmark → 初筛，当晚公布 25 支入围）；若入围：1/17 路演 5 分钟展示 + 3 分钟问答（断网机器） | 路演稿取自 §1/§3/§6/§7；问答按 `../赛期执行清单.md` D7 六问准备 | 未入围则整理复盘，不占用赛期算力 |
 
 **风险与应对**
@@ -258,9 +258,10 @@ LocalAgentDeck/
 ├── scripts/deploy_contest.sh  D1 一键部署（主模型 + 小模型 + 控制台）
 ├── scripts/bootstrap_contest.sh 独立引导：未克隆时自动 git clone 再部署
 ├── deploy_contest.cmd Windows 一键入口（缺仓库时自动克隆，经 WSL 调用 deploy_contest.sh）
-├── tests/            93 passed（pytest 用例）
+├── tests/            102 passed, 1 skipped（pytest 用例）
 ├── results/          prefix_bench.* · prefix_multiturn.* · runs/（运行时，已 .gitignore）
-├── start.sh          简化一键启动   Dockerfile  离线交付草案
+├── CONTEST_PLAN.md   赛期详细执行方案（分工/小时级排期/功能规格/验收/回滚/视频）
+├── start.sh          简化一键启动（自动探测模型/环境）   Dockerfile  方向二草案（未回填 digest，方向一不提交）
 ├── BASELINE.md       baseline 登记（原登记 de8e68f；报名当日 HEAD 回填）
 └── README.md         开发文档与实测记录
 ```
@@ -268,7 +269,7 @@ LocalAgentDeck/
 ## 9. 已知限制
 
 1. 本地 WSL 只验证到 Qwen3-1.7B；已在魔搭 AMD MI308X 192GB 实例上用 **Qwen4-35B-A3B-FP8** 完成预验（见 6.1 节）：答复质量明显优于 1.7B，prefix 热命中 97% 但 TTFT 提速 1.6×（小模型 8.6×，因 35B 预填充本身快，缓存收益占比小）。
-2. AMD ROCm 已在魔搭 MI308X 实例跑通（SGLang v1.0.1 源码 + ROCm 版 `sgl_kernel`，需 `SGLANG_USE_AITER=1` 并 patch `topk.py`/过滤 gfx942 的 bf16 tuned 表，见 `README.md` 排障记录）；官方 SGLang AMD 镜像的赛期适配与 `Dockerfile` digest 待赛期在赛卡上完成。`/api/stats` 的 GPU 指标已加 AMD 适配（`rocm-smi --json` 优先、sysfs 回退，NVIDIA 路径不变），单测 93 passed。
+2. AMD ROCm 已在魔搭 MI308X 实例跑通（SGLang v1.0.1 源码 + ROCm 版 `sgl_kernel`，需 `SGLANG_USE_AITER=1` 并 patch `topk.py`/过滤 gfx942 的 bf16 tuned 表，见 `README.md` 排障记录）；官方 SGLang AMD 镜像的赛期适配与 `Dockerfile` digest 待赛期在赛卡上完成。`/api/stats` 的 GPU 指标已加 AMD 适配（`rocm-smi --json` 优先、sysfs 回退，NVIDIA 路径不变），单测 102 passed, 1 skipped。
 3. 上下文隔离：当前每任务独立 messages（无跨任务污染），但未做同会话多轮记忆（多轮仅基准脚本验证）。
 4. 控制台任务状态保存在进程内存 + `results/runs/` 落盘；并发上限默认 2，可按卡调整 `AGENT_MAX_CONCURRENT`。
 
@@ -277,4 +278,4 @@ LocalAgentDeck/
 - [x] 代码仓库 + 评审 commit（原登记 baseline `de8e68f`；01-04 报名当日以 `BASELINE.md` 回填的 HEAD 为准）→ **https://github.com/bpdmt/LocalAgentDeck**（**实际可见性：public**，2026-12-30 通过 GitHub API 未认证查询返回 HTTP 200、`private=false`；`main` 已 push。若报名前改回私有，须在报名/提交前重新公开或按赛事要求提供访问方式；本文件不记录任何访问令牌）
 - [ ] 90 秒演示视频 → 分镜已定稿（`../Build-on-SGLang-90秒演示视频分镜.md`），按 §7.3 录制检查表在赛期 35B Q4 环境录制
 - [x] 说明文档（本文件 + `README.md` + 一键启动脚本：`scripts/deploy_contest.sh`、`deploy_contest.cmd`、`scripts/bootstrap_contest.sh` 自动克隆、`start.sh` 简化模式）
-- [ ] 方向二 Dockerfile + 权重（仅选做方向二时）
+- [ ] 方向二 Dockerfile（仅选做方向二时；按当前中文规则不需要提交模型权重，Dockerfile 的 `FROM` 必须回填官方统一镜像 tag@digest）
