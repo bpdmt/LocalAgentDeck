@@ -41,7 +41,7 @@
 - **前缀复用基准**（`bench_prefix.py`）：同一张卡上两种对比——① `--mode prefix`（默认）「每会话独立前缀」vs「多会话共享长前缀」的 TTFT / cached_tokens / 命中率；② `--mode multiturn` 多轮会话「每轮重拼历史（前缀带随机标记）」vs「历史追加（前缀稳定）」的 TTFT / 每轮实际 prefill tokens。数据均来自 SGLang `--enable-cache-report` 的 `usage.prompt_tokens_details.cached_tokens`，结果落盘 `results/prefix_bench.*` 与 `results/prefix_multiturn.*`。
 - **零第三方依赖**（除 FastAPI/uvicorn）：LLM 客户端用标准库 `urllib`。
 - **轨迹落盘与回放**：任务结束（done / failed / max_steps）后把完整任务（instruction / events / answer / usage）写入 `results/runs/<id>.json`；控制台重启时 `load_persisted_tasks()` 自动读回，任务列表与逐 step 轨迹可直接回看（`replayed=true`）。
-- **单元测试 + 离线自检**：`tests/` 87 passed + 1 skipped（JSON 解析 / 工具沙箱与护栏 / BM25 检索 / `/api/stats` 聚合 / 落盘回放 / 离线自检豁免规则）；`scripts/offline_check.py` 静态扫描外网 URL 与外部资源引用（仅精准豁免赛前克隆引导脚本 `scripts/bootstrap_contest.sh`，其余 .py/.html/.sh 外网 URL 仍拦截），`--live` 再核对运行时只连本机推理服务。
+- **单元测试 + 离线自检**：`tests/` 93 passed（JSON 解析 / 工具沙箱与护栏 / BM25 检索 / `/api/stats` 聚合 / 落盘回放 / 离线自检豁免规则）；`scripts/offline_check.py` 静态扫描外网 URL 与外部资源引用（仅精准豁免赛前克隆引导脚本 `scripts/bootstrap_contest.sh`，其余 .py/.html/.sh 外网 URL 仍拦截），`--live` 再核对运行时只连本机推理服务。
 
 ## 2. 目录结构
 
@@ -54,7 +54,7 @@ LocalAgentDeck/
 │   └── loop.py        # SYSTEM_PROMPT、JSON 解析、run_task 主循环
 ├── kb/                # 演示知识库（值守手册/发布规范/交接制度/故障案例，虚构样例）
 ├── results/           # prefix_bench.md / prefix_bench.json 基准结果；runs/ 为运行时任务轨迹落盘（已 .gitignore）
-├── tests/             # pytest 单测：test_loop / test_kb / test_tools / test_server
+├── tests/             # pytest 单测：test_loop / test_kb / test_tools / test_server / test_offline_check / test_deploy_bootstrap_contracts
 ├── scripts/offline_check.py  # 离线自检（静态外网依赖扫描 + --live 运行时检查）
 ├── scripts/smoke_e2e.py      # 赛期一键复验（模板/并发/护栏/基准 → results/verify_report.md）
 ├── scripts/release_check.py  # 提交前自检（单测/离线/git 同步/评审范围/提交物）
@@ -123,8 +123,8 @@ bash scripts/deploy_contest.sh stop
 
 - 默认预算：主模型 `--mem-fraction-static 0.70`、小模型 `0.12`，单卡 48GB 留约 8GB 余量；支持 0.5B–4B 级小模型，小模型启动失败不阻塞主模型（`SMALL_REQUIRED=1` 可改为强依赖）。
 - Windows 本机可双击或命令行运行根目录 `deploy_contest.cmd`（`deploy_contest.cmd check`/`start`/`status`/`stop`）：它按 `%~dp0` 定位仓库，通过 WSL 执行同一个 `scripts/deploy_contest.sh`，并把 `BIG_MODEL_PATH`、`SMALL_MODEL_PATH`、`PYTHON_BIN`、`ENABLE_SMALL`、`START_CONSOLE`、`BIG_EXTRA_ARGS` 等环境变量传入 WSL。若 `deploy_contest.cmd` 所在目录不是仓库，它会自动 `git clone` 到同目录的 `LocalAgentDeck` 子目录再部署（`REPO_URL` 可覆盖仓库地址，私有仓库需带访问令牌；`LAD_REPO_DIR` 可指定克隆目标）。
-- 官方 Linux 实例上可用独立引导脚本一键克隆仓库并部署：把 `scripts/bootstrap_contest.sh` 复制到实例任意目录后执行 `bash bootstrap_contest.sh start`；脚本若不在仓库内会先克隆到 `~/LocalAgentDeck`（可用 `REPO_DIR` 指定），再调用 `scripts/deploy_contest.sh`。仓库已在手时直接运行 `bash scripts/deploy_contest.sh start`。
-- 不加载真实模型、不需要 GPU 的命令链路测试：`bash scripts/test_deploy_mock.sh`（用轻量 HTTP 服务模拟主/小模型与控制台，验证 `check → start → 幂等 start → status → stop`）。
+- 官方 Linux 实例上可用独立引导脚本一键克隆仓库并部署：把 `scripts/bootstrap_contest.sh` 复制到实例任意目录后执行 `bash bootstrap_contest.sh start`；脚本若不在仓库内会先克隆到 `~/LocalAgentDeck`（可用 `REPO_URL` 覆盖仓库地址、`REPO_DIR` 指定克隆目标；已有仓库默认直接复用不覆盖本地改动，仅 `UPDATE_REPO=1` 时先 `git pull --ff-only`），再调用 `scripts/deploy_contest.sh`。仓库已在手时直接运行 `bash scripts/deploy_contest.sh start`。
+- 不加载真实模型、不需要 GPU 的命令链路测试：`bash scripts/test_deploy_mock.sh`（用轻量 HTTP 服务模拟主/小模型与控制台，验证 `check → start → 幂等 start → status → stop`；并覆盖 `bootstrap_contest.sh` 仓库内复用、`REPO_URL` 指向本地裸仓库时自动克隆出 `server.py` 且 `check` 通过、已有克隆目录 `UPDATE_REPO=1` 复用分支，全程离线不访问外网）。
 - 默认不联网：模型必须已在本地；仅开发期需要自动下载时显式设置 `ALLOW_DOWNLOAD=1` 与 `BIG_MODEL_ID`/`SMALL_MODEL_ID`（D1 从《开赛教学》抄模型 id；缺 `modelscope` 时会尝试 `pip install modelscope`，可用 `AUTO_INSTALL_DEPS=0` 关闭）。官方镜像自带 SGLang/ROCm 依赖，一键脚本负责探测与启动，不替换官方镜像，也不从零重装 GPU 驱动/torch。
 - 不需要小模型时 `ENABLE_SMALL=0`；只部署模型不起控制台时 `START_CONSOLE=0`。
 - 控制台通过 `SGLANG_BASE_URL=http://127.0.0.1:${BIG_PORT}/v1` 连主模型；小模型独立监听 `${SMALL_PORT:-30001}`。
@@ -206,12 +206,12 @@ SGLANG_MODEL_PATH=/path/to/Qwen4-35B-Q4 SGLANG_EXTRA_ARGS="--mem-fraction-static
 
 ```bash
 cd LocalAgentDeck
-/root/sglang-ht/venv/bin/python -m pytest tests -q          # 87 passed, 1 skipped（2026-12-30 Windows 实测；跳过项为符号链接用例）
+/root/sglang-ht/venv/bin/python -m pytest tests -q          # 93 passed（2026-12-30 Windows 实测）
 /root/sglang-ht/venv/bin/python scripts/offline_check.py           # 静态扫描：PASS
 /root/sglang-ht/venv/bin/python scripts/offline_check.py --live    # 服务起好后：PASS（health 200 / 本机 base_url / metrics=on）
 ```
 
-- 单测覆盖：`extract_json_objects` / `parse_action`、`run_task` 事件流（FakeClient 模拟 工具调用→Observation→final、parse_error 重试、ToolError 转 Observation、max_steps）、Workspace 路径穿越与符号链接越界、calc AST 白名单、`run_python` 系统命令护栏与超时、BM25 对三篇手册章节的命中行号、`/metrics` 解析与 `/api/stats` 聚合降级、任务排队位次、轨迹落盘/重启回放。
+- 单测覆盖：`extract_json_objects` / `parse_action`、`run_task` 事件流（FakeClient 模拟 工具调用→Observation→final、parse_error 重试、ToolError 转 Observation、max_steps）、Workspace 路径穿越与符号链接越界、calc AST 白名单、`run_python` 系统命令护栏与超时、BM25 对三篇手册章节的命中行号、`/metrics` 解析与 `/api/stats` 聚合降级、任务排队位次、轨迹落盘/重启回放、一键部署自动克隆口径（`test_deploy_bootstrap_contracts.py`：cmd 自动克隆与 WSLENV 透传、bootstrap 的 `REPO_URL`/`REPO_DIR`/`UPDATE_REPO` 与已有仓库复用、README 双入口说明；端到端自动克隆/复用由 `scripts/test_deploy_mock.sh` 在 WSL 离线验证）。
 - 实测：运行 1 条 ALM-2003 任务 → `results/runs/92015b4b.json`（5297B，4 个事件）→ 重启控制台后 `/api/tasks` 自动读回该任务，`/api/tasks/92015b4b` 的 `events=action,observation,action,final` 完整可回放。
 
 ### 5.5 多轮会话复用基准（`bench_prefix.py --mode multiturn`，3 会话 × 4 轮，2026-12-30）
@@ -231,7 +231,7 @@ cd LocalAgentDeck
 | 评分维度 | 当前已有 | 赛期要补 |
 |---|---|---|
 | 用户价值 35% | 本地/离线 Agent 控制台、任务可回放、工具沙箱、**值班知识库 `search_kb`（BM25，带来源行号）+ 4 篇演示手册/规范/案例** | 把演示场景固定在「研发值班助手」：告警处置、发布检查、交接摘要；知识库扩到真实团队文档（可选 PDF）、答案带引用行号 |
-| 完成度 30% | 最小闭环 + Web 控制台 + 一键启动脚本 + 知识库检索 + **任务排队/并发上限 + 实时资源面板（显存/KV/吞吐/缓存命中）+ run_python 护栏** + **轨迹落盘回放 + 87 passed 单测 + 离线自检脚本** | 每任务独立上下文隔离、异常重试、离线环境复验 |
+| 完成度 30% | 最小闭环 + Web 控制台 + 一键启动脚本 + 知识库检索 + **任务排队/并发上限 + 实时资源面板（显存/KV/吞吐/缓存命中）+ run_python 护栏** + **轨迹落盘回放 + 93 passed 单测 + 离线自检脚本** | 每任务独立上下文隔离、异常重试、离线环境复验 |
 | 创意 20% | JSON 轨迹可审计 + **`bench_prefix.py` 可复现的会话级前缀复用对比（TTFT 8.6×、命中率 99%）** | 把对比做进控制台卡片（实时显示 cached_tokens / 命中率）、单卡多 Agent 并发看板 |
 
 ## 7. 赛期 TODO（按优先级）
@@ -244,7 +244,7 @@ cd LocalAgentDeck
 - [x] 控制台前端的任务列表加「场景模板」按钮（告警处置 / 发布检查 / 交接摘要）（2026-12-30 实测通过，见 5.3）
 - [x] 90 秒演示视频脚本（`../Build-on-SGLang-90秒演示视频分镜.md`，7 镜逐秒；录制待赛期 35B 环境）
 - [x] 登记 baseline commit：原登记 `de8e68f`（赛前最后功能提交；早期里程碑 `038d33a`）；`de8e68f` 之后到赛前 HEAD `9eeb0e2` 均为赛前提交，01-04 报名当日 HEAD 作为官方 baseline 回填，见 `BASELINE.md`；本仓库为独立 git 仓库，赛期改动提交在其后
-- [x] 单元测试 `tests/`（87 passed, 1 skipped）与离线自检 `scripts/offline_check.py`（静态 + --live 均 PASS；仅精准豁免 `scripts/bootstrap_contest.sh`）（2026-12-30）
+- [x] 单元测试 `tests/`（93 passed）与离线自检 `scripts/offline_check.py`（静态 + --live 均 PASS；仅精准豁免 `scripts/bootstrap_contest.sh`）（2026-12-30）
 - [x] 多轮会话复用基准 `bench_prefix.py --mode multiturn`（TTFT 229.3→27.2ms、8.43×、每轮省 ~2367 prefill tokens，2026-12-30）
 - [x] 提交版说明文档 `SUBMISSION.md`（架构/启动/演示路径/实测数据/赛期新增清单/限制，2026-12-30）
 - [x] 任务轨迹落盘 `results/runs/` + 控制台重启后自动读回回放（2026-12-30 实测）
@@ -280,7 +280,7 @@ cd LocalAgentDeck
 - 进程清理不能用含 `launch_server` 字面量的 `pkill -f`（会匹配到执行它的 bash 自身），用 `pkill -f '^/mnt/workspace/.sgl-venv/bin/python -m sglang'`。
 - 实例的 `/tmp` 重启即清空，`/mnt/workspace` 持久；模型权重放 `/mnt/workspace/models/`，加载前 `cp -a` 到 `/root/models/`（本地盘 560G 可用）可把权重加载从 ~11 分钟缩到 ~1 分钟。
 - 赛期算力：每队 1 个实例含 2 张 AMD Radeon PRO W7900D 48GB（其中 1 张跑 AMD 预置 Local Agent，队伍实际只用 1 张卡 48GB），内存 100GB、本地盘约 300GB、持久盘 25GB；推荐模型 Qwen4-35B / DaisyRose-27B 量化后单卡部署（方向二统一为统一镜像自带的 Qwen4-35B Q4，不得换量化/剪枝/改权重）。35B FP8 57G 放不下 48GB 单卡，赛期按官方镜像的 Q4 权重重测；`--trust-remote-code`、`SGLANG_USE_AITER=1` 在官方镜像上同样要确认。
-- `/api/stats` 已加 AMD 适配（`rocm-smi --json` 优先、sysfs 回退；NVIDIA `nvidia-smi` 路径不变），实例实测返回 `AMD GPU (M3080202)`、显存 160068.5 / 196288.0 MB、并发演示 GPU 利用率峰值 100%；对应单测 3 个，`tests/` 共 **87 passed, 1 skipped**（2026-12-30 实测）。
+- `/api/stats` 已加 AMD 适配（`rocm-smi --json` 优先、sysfs 回退；NVIDIA `nvidia-smi` 路径不变），实例实测返回 `AMD GPU (M3080202)`、显存 160068.5 / 196288.0 MB、并发演示 GPU 利用率峰值 100%；对应单测 3 个，`tests/` 共 **93 passed**（2026-12-30 实测）。
 
 ### 8.4 35B 基准结果（`bench_prefix.py --mode all --sessions 8`）
 
@@ -291,7 +291,7 @@ cd LocalAgentDeck
 
 原始结果：`results/prefix_bench_35b.md/.json`、`results/prefix_multiturn_35b.md/.json`（1.7B 的赛前结果仍保留在 `results/prefix_bench.*` / `prefix_multiturn.*`）。35B 是 MoE（3B 激活），prefill 快、TTFT 地板受调度开销影响，因此加速倍数小于 1.7B，但 cached tokens 占比同样达到 97%。
 
-推送后本地复跑 `scripts/release_check.py` 结果 **7/7 项 PASS**（含远端 `origin/main` 同步、工作区干净；当时 84 passed，现随离线自检单测增至 87 passed, 1 skipped）。
+推送后本地复跑 `scripts/release_check.py` 结果 **7/7 项 PASS**（含远端 `origin/main` 同步、工作区干净；当时 84 passed，现随离线自检单测增至 93 passed）。
 
 ### 8.5 单服务并发压测（`scripts/concurrency_check.py`，2026-12-30 MI308X）
 
