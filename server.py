@@ -21,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from agent import LLMClient, Workspace, run_task  # noqa: E402
+from agent.tools import unsafe_full_access_enabled  # noqa: E402
 from bench_prefix import run_benchmark, render_markdown  # noqa: E402
 
 BASE_URL = os.environ.get("SGLANG_BASE_URL", "http://127.0.0.1:30000/v1")
@@ -30,6 +31,13 @@ KB_DIR = os.environ.get("AGENT_KB_DIR", str(HERE / "kb"))
 MAX_STEPS = int(os.environ.get("AGENT_MAX_STEPS", "8"))
 MAX_CONCURRENT = max(1, int(os.environ.get("AGENT_MAX_CONCURRENT", "2")))
 RUNS_DIR = Path(os.environ.get("AGENT_RUNS_DIR", str(HERE / "results" / "runs")))
+UNSAFE_FULL_ACCESS = unsafe_full_access_enabled()
+if UNSAFE_FULL_ACCESS:
+    print(
+        "[!] 警告：AGENT_UNSAFE_FULL_ACCESS=1 已启用：文件工具不限 workspace、"
+        "run_python 可直接执行任意系统命令/联网；仅限隔离虚拟机/容器使用，切勿暴露 8080 端口。",
+        flush=True,
+    )
 
 app = FastAPI(title="LocalAgent Deck", version="0.3.0")
 TASKS: Dict[str, Dict[str, Any]] = {}
@@ -116,7 +124,14 @@ def index():
 
 @app.get("/api/config")
 def config():
-    return {"base_url": BASE_URL, "model": MODEL, "workspace": WORKSPACE, "max_steps": MAX_STEPS, "max_concurrent": MAX_CONCURRENT}
+    return {
+        "base_url": BASE_URL,
+        "model": MODEL,
+        "workspace": WORKSPACE,
+        "max_steps": MAX_STEPS,
+        "max_concurrent": MAX_CONCURRENT,
+        "unsafe_full_access": UNSAFE_FULL_ACCESS,
+    }
 
 
 @app.get("/api/health")

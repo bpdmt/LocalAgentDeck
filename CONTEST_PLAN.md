@@ -304,5 +304,5 @@ python3 scripts/offline_check.py --live
 - [ ] ② 90 秒演示视频：≤90s、1920×1080、可播放；数字与 `SUBMISSION.md` / `results/` 一致；已备份。
 - [ ] ③ 说明文档：`SUBMISSION.md`（含架构、启动脚本、实测数据、赛期新增、限制）+ `README.md` + `CONTEST_PLAN.md`；一键启动脚本 `scripts/deploy_contest.sh`、`scripts/bootstrap_contest.sh`、`deploy_contest.cmd`、`start.sh` 可执行且路径按脚本位置解析。
 - [ ] ④ 仅方向二：`Dockerfile` 的 `FROM` 已回填官方统一镜像 tag@digest；未改模型/量化/剪枝；按当前中文规则**不提交模型权重**（以 1/4 群公告/规则页最终口径为准，若要求则补权重获取说明/校验值，但权重不进 git）。
-- [ ] 合规自查：无外部 API/CDN 依赖；断网可运行；未提前把赛期功能写入 baseline；未泄露密钥/令牌/个人路径；未伪造数据或测试结果。
+- [ ] 合规自查：无外部 API/CDN 依赖；断网可运行；未提前把赛期功能写入 baseline；未泄露密钥/令牌/个人路径；未伪造数据或测试结果；**未开启 `AGENT_UNSAFE_FULL_ACCESS`（保持默认关闭）**。
 - [ ] 回执：提交成功截图/邮件/表单回执保存，实例外备份代码 + 视频 + 文档 + results。

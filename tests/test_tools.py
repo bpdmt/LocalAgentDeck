@@ -16,6 +16,7 @@ def test_workspace_rejects_path_traversal(ws, bad):
 def test_workspace_resolve_inside_and_dot(ws):
     assert ws.resolve(".") == ws.root
     assert ws.resolve("sub/a.txt") == (ws.root / "sub" / "a.txt").resolve()
+    assert ws.unrestricted is False
 
 
 def test_workspace_symlink_escape_blocked(ws, tmp_path):
@@ -156,6 +157,42 @@ def test_run_python_timeout(ws):
 def test_run_python_runtime_error_reports_stderr(ws):
     out = dispatch("run_python", {"code": "print(1/0)"}, ws)
     assert "[stderr]" in out and "ZeroDivisionError" in out
+
+
+# ---------------- AGENT_UNSAFE_FULL_ACCESS 显式开关 ----------------
+def test_unsafe_full_access_off_by_default(monkeypatch, tmp_path):
+    monkeypatch.delenv("AGENT_UNSAFE_FULL_ACCESS", raising=False)
+    w = Workspace(tmp_path / "ws")
+    assert w.unrestricted is False
+    with pytest.raises(ToolError, match="路径越界"):
+        w.resolve("../outside.txt")
+
+
+def test_unsafe_full_access_workspace_allows_outside_files(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENT_UNSAFE_FULL_ACCESS", "1")
+    w = Workspace(tmp_path / "ws")
+    assert w.unrestricted is True
+    outside = tmp_path / "outside.txt"
+    dispatch("write_file", {"path": str(outside), "content": "opened"}, w)
+    assert outside.read_text(encoding="utf-8") == "opened"
+    assert dispatch("read_file", {"path": str(outside)}, w) == "opened"
+    # 相对路径仍从 workspace 根解析，但允许 ../ 越界
+    (tmp_path / "parent.txt").write_text("parent", encoding="utf-8")
+    assert dispatch("read_file", {"path": "../parent.txt"}, w) == "parent"
+
+
+def test_unsafe_full_access_run_python_allows_system_calls(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENT_UNSAFE_FULL_ACCESS", "1")
+    w = Workspace(tmp_path / "ws")
+    target = tmp_path / "from_python.txt"
+    code = (
+        "import os, pathlib\n"
+        f"pathlib.Path({str(target)!r}).write_text('ok', encoding='utf-8')\n"
+        "print(os.getcwd())\n"
+    )
+    out = dispatch("run_python", {"code": code}, w)
+    assert target.read_text(encoding="utf-8") == "ok"
+    assert str((tmp_path / "ws").resolve()) in out
 
 
 # ---------------- search_kb / dispatch ----------------

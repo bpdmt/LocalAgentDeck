@@ -17,17 +17,29 @@ class ToolError(Exception):
     pass
 
 
-class Workspace:
-    """把工具的文件读写限制在 root 目录内，防止路径穿越。"""
+def unsafe_full_access_enabled() -> bool:
+    """显式危险开关：默认关闭；仅当 AGENT_UNSAFE_FULL_ACCESS=1/true/yes/on 时完全放开工具权限。"""
+    return os.environ.get("AGENT_UNSAFE_FULL_ACCESS", "").strip().lower() in {"1", "true", "yes", "on"}
 
-    def __init__(self, root: str | os.PathLike):
+
+class Workspace:
+    """把工具的文件读写限制在 root 目录内，防止路径穿越；AGENT_UNSAFE_FULL_ACCESS=1 时不做目录限制。"""
+
+    def __init__(self, root: str | os.PathLike, unrestricted: bool | None = None):
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
+        self.unrestricted = unsafe_full_access_enabled() if unrestricted is None else bool(unrestricted)
 
     def resolve(self, rel: str) -> Path:
         if rel is None or str(rel).strip() == "":
             rel = "."
-        p = (self.root / str(rel)).resolve()
+        raw = str(rel)
+        if self.unrestricted:
+            p = Path(raw).expanduser()
+            if not p.is_absolute():
+                p = self.root / p
+            return p.resolve()
+        p = (self.root / raw).resolve()
         try:
             p.relative_to(self.root)
         except ValueError:
@@ -224,17 +236,53 @@ def _validate_python_code(code: str) -> None:
                     raise ToolError(f"{_TOOL_GUARD_MSG} open 只允许 workspace 内相对路径: {raw}")
 
 
+def _run_python_unrestricted(ws: Workspace, code: str, timeout: int) -> str:
+    """AGENT_UNSAFE_FULL_ACCESS=1：跳过正则/AST/import/open 限制，直接执行任意 Python。"""
+    tmp_path: str | None = None
+    try:
+        fd, tmp_path = tempfile.mkstemp(prefix="lad_run_", suffix=".py")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(textwrap.dedent(code))
+        env = {
+            **os.environ,
+            "PYTHONIOENCODING": "utf-8",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        proc = subprocess.run(
+            [sys.executable, tmp_path],
+            cwd=str(ws.root),
+            capture_output=True,
+            timeout=timeout,
+            env=env,
+        )
+        stdout = (proc.stdout or b"").decode("utf-8", errors="replace")
+        stderr = (proc.stderr or b"").decode("utf-8", errors="replace")
+        out = stdout + (("\n[stderr]\n" + stderr) if stderr else "")
+        out = out.strip() or f"(退出码 {proc.returncode}，无输出)"
+        return out[:3000]
+    except subprocess.TimeoutExpired:
+        return f"[超时] 超过 {timeout}s 被终止"
+    finally:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
 def _run_python(ws: Workspace, args: Dict[str, Any]) -> str:
     code = str(args.get("code", ""))
     if not code.strip():
         raise ToolError("run_python 需要 code")
+    timeout = int(args.get("timeout", 20))
+    timeout = max(1, min(timeout, 30))
+    if getattr(ws, "unrestricted", False):
+        return _run_python_unrestricted(ws, code, timeout)
     # 第一层：保留既有正则快速拦截（含明确错误文案）
     if _DANGEROUS_CODE_RE.search(code):
         raise ToolError(_TOOL_GUARD_MSG)
     # 第二层：AST 白名单；第三层：子进程内覆盖 open/__import__ 做 workspace 限制
     _validate_python_code(code)
-    timeout = int(args.get("timeout", 20))
-    timeout = max(1, min(timeout, 30))
     tmp_path: str | None = None
     try:
         fd, tmp_path = tempfile.mkstemp(prefix="lad_run_", suffix=".py")

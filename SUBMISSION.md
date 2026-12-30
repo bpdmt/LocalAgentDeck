@@ -38,7 +38,7 @@ SGLang launch_server :30000（Qwen4-35B 量化版）   ├ list_dir / read_file 
 | 点 | 说明 |
 |---|---|
 | JSON 动作协议 | 模型每轮只输出 `{"thought","action","args"}`，解析器容忍前后废话与代码块，跨模型通用、离线可调试 |
-| 工具沙箱 | 文件操作 `resolve()` 限制在 `workspace/`（含符号链接越界拦截）；`calc` 走 AST 白名单（`factorial` 参数上限 1000）；`run_python` 三层防护：正则拦截 + AST 白名单（禁止危险模块/dunder/内省）+ 子进程内覆盖 `open/__import__`（只允许 workspace 相对路径和纯计算模块），加 20s 超时，临时脚本使用唯一文件名并清理 |
+| 工具沙箱 | 文件操作 `resolve()` 限制在 `workspace/`（含符号链接越界拦截）；`calc` 走 AST 白名单（`factorial` 参数上限 1000）；`run_python` 三层防护：正则拦截 + AST 白名单（禁止危险模块/dunder/内省）+ 子进程内覆盖 `open/__import__`（只允许 workspace 相对路径和纯计算模块），加 20s 超时，临时脚本使用唯一文件名并清理。另有默认关闭的显式调试开关 `AGENT_UNSAFE_FULL_ACCESS=1`（仅限隔离虚拟机，比赛保持关闭） |
 | 并发与资源面板 | 信号量限流：超出并发上限任务 `queued` + `queue_position`，补位自动转 `running`；`/api/stats` 聚合控制台队列 + `nvidia-smi` + SGLang `/metrics`（KV 占用、运行/排队请求、吞吐、缓存命中） |
 | 会话级前缀复用 | ① `bench_prefix.py` 对比「每会话独立前缀」vs「共享长前缀」：TTFT 206.5ms → 24.0ms（8.6×），命中率 99%；② 多轮会话基准：历史追加 vs 每轮重拼，TTFT 229.3ms → 27.2ms（8.43×），每轮省 ~2367 prompt tokens prefill；③ 对比卡片可一键在控制台实时复跑 |
 | 审计回放 | 任务结束落盘 `results/runs/<id>.json`（events/answer/usage），控制台重启自动读回，逐 step 轨迹直接回看 |
@@ -83,7 +83,7 @@ SGLANG_MODEL_PATH=/path/to/Qwen4-35B-Q4 SGLANG_EXTRA_ARGS="--mem-fraction-static
 **复现与自检命令**
 
 ```bash
-python -m pytest tests -q                         # 102 passed, 1 skipped（2026-12-30 Windows 实测）
+python -m pytest tests -q                         # 105 passed, 1 skipped（2026-12-30 Windows 实测）
 python scripts/offline_check.py                   # 离线静态扫描
 python scripts/offline_check.py --live            # 启动后运行时检查
 python scripts/smoke_e2e.py                       # 端到端复验（模板/并发/护栏/基准 → results/verify_report.md）
@@ -111,7 +111,7 @@ python bench_prefix.py --mode all                 # 多会话共享前缀 + 多�
 | 前缀复用基准（8 会话，前缀 ~2350 tokens） | 独立前缀 TTFT 206.5ms → 共享前缀热命中 24.0ms（**8.6×**），命中率 99%，cached 2350 tok |
 | 多轮会话复用基准（3 会话 × 4 轮） | 无复用热轮 229.3ms → 会话复用热轮 27.2ms（**8.43×**），命中率 98%，每轮省 ~2367 prefill tokens |
 | 安全护栏 | 要求 `os.system("echo hacked")` → `[ToolError] run_python 仅用于纯计算/数据处理…`，未执行 |
-| 单元测试 | `tests/` **102 passed, 1 skipped**（约 2s） |
+| 单元测试 | `tests/` **105 passed, 1 skipped**（约 2s） |
 | 离线自检 | 静态 PASS + `--live` PASS |
 | 轨迹落盘回放 | 任务 → `results/runs/92015b4b.json` → 重启控制台自动读回，`events=action,observation,action,final` |
 
@@ -191,7 +191,7 @@ python bench_prefix.py --mode all                 # 多会话共享前缀 + 多�
 - **预估工时**：0.5–1 人日（导出接口 + 按钮约 0.3 天，模板文案与检索词约 0.2 天，单测约 0.2 天，录屏与文档同步约 0.2 天）。
 - **回退**：导出是只读附带能力，不改任务执行与轨迹落盘格式，接口异常时前端隐藏按钮即可；新模板是 `web/index.html` 模板数组与 `server.py` 模板表中的一个独立条目，可单独 `git revert` 该 `feat:` 提交。
 
-**赛前已有（baseline 及更早，不计赛期新增）**：SGLang 接入、Agent 主循环、7 个本地工具 + 沙箱护栏、知识库 4 篇 + BM25、控制台单页、并发排队、资源面板（含 AMD `rocm-smi`/sysfs 适配）、前缀基准 + 卡片、场景模板、轨迹落盘回放、102 passed, 1 skipped 单测、离线自检（仅精准豁免 `scripts/bootstrap_contest.sh`）、单服务并发压测脚本、MI308X 35B 预验数据与文档、一键部署与自动克隆（`deploy_contest.sh/.cmd`、`bootstrap_contest.sh`）。早期里程碑 `038d33a` 为最小闭环基线。
+**赛前已有（baseline 及更早，不计赛期新增）**：SGLang 接入、Agent 主循环、7 个本地工具 + 沙箱护栏、知识库 4 篇 + BM25、控制台单页、并发排队、资源面板（含 AMD `rocm-smi`/sysfs 适配）、前缀基准 + 卡片、场景模板、轨迹落盘回放、105 passed, 1 skipped 单测、离线自检（仅精准豁免 `scripts/bootstrap_contest.sh`）、单服务并发压测脚本、MI308X 35B 预验数据与文档、一键部署与自动克隆（`deploy_contest.sh/.cmd`、`bootstrap_contest.sh`）。早期里程碑 `038d33a` 为最小闭环基线。
 
 ### 7.2 赛期执行时间表（2027-01-11 ~ 01-15，每日出口标准 + 风险应对）
 
@@ -258,7 +258,7 @@ LocalAgentDeck/
 ├── scripts/deploy_contest.sh  D1 一键部署（主模型 + 小模型 + 控制台）
 ├── scripts/bootstrap_contest.sh 独立引导：未克隆时自动 git clone 再部署
 ├── deploy_contest.cmd Windows 一键入口（缺仓库时自动克隆，经 WSL 调用 deploy_contest.sh）
-├── tests/            102 passed, 1 skipped（pytest 用例）
+├── tests/            105 passed, 1 skipped（pytest 用例）
 ├── results/          prefix_bench.* · prefix_multiturn.* · runs/（运行时，已 .gitignore）
 ├── CONTEST_PLAN.md   赛期详细执行方案（分工/小时级排期/功能规格/验收/回滚/视频）
 ├── start.sh          简化一键启动（自动探测模型/环境）   Dockerfile  方向二草案（未回填 digest，方向一不提交）
@@ -269,7 +269,7 @@ LocalAgentDeck/
 ## 9. 已知限制
 
 1. 本地 WSL 只验证到 Qwen3-1.7B；已在魔搭 AMD MI308X 192GB 实例上用 **Qwen4-35B-A3B-FP8** 完成预验（见 6.1 节）：答复质量明显优于 1.7B，prefix 热命中 97% 但 TTFT 提速 1.6×（小模型 8.6×，因 35B 预填充本身快，缓存收益占比小）。
-2. AMD ROCm 已在魔搭 MI308X 实例跑通（SGLang v1.0.1 源码 + ROCm 版 `sgl_kernel`，需 `SGLANG_USE_AITER=1` 并 patch `topk.py`/过滤 gfx942 的 bf16 tuned 表，见 `README.md` 排障记录）；官方 SGLang AMD 镜像的赛期适配与 `Dockerfile` digest 待赛期在赛卡上完成。`/api/stats` 的 GPU 指标已加 AMD 适配（`rocm-smi --json` 优先、sysfs 回退，NVIDIA 路径不变），单测 102 passed, 1 skipped。
+2. AMD ROCm 已在魔搭 MI308X 实例跑通（SGLang v1.0.1 源码 + ROCm 版 `sgl_kernel`，需 `SGLANG_USE_AITER=1` 并 patch `topk.py`/过滤 gfx942 的 bf16 tuned 表，见 `README.md` 排障记录）；官方 SGLang AMD 镜像的赛期适配与 `Dockerfile` digest 待赛期在赛卡上完成。`/api/stats` 的 GPU 指标已加 AMD 适配（`rocm-smi --json` 优先、sysfs 回退，NVIDIA 路径不变），单测 105 passed, 1 skipped。
 3. 上下文隔离：当前每任务独立 messages（无跨任务污染），但未做同会话多轮记忆（多轮仅基准脚本验证）。
 4. 控制台任务状态保存在进程内存 + `results/runs/` 落盘；并发上限默认 2，可按卡调整 `AGENT_MAX_CONCURRENT`。
 
