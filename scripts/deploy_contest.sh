@@ -52,7 +52,9 @@ mkdir -p "$LOG_DIR"
 find_python() {
   if [ -n "${PYTHON_BIN:-}" ]; then echo "$PYTHON_BIN"; return 0; fi
   local c
-  for c in python3 python /usr/bin/python3 /opt/conda/bin/python /mnt/workspace/.sgl-venv/bin/python; do
+  for c in python3 python /usr/bin/python3 /usr/local/bin/python3 /opt/conda/bin/python \
+           /root/miniconda3/bin/python /opt/venv/bin/python /mnt/workspace/.sgl-venv/bin/python \
+           /root/sglang-ht/venv/bin/python; do
     if command -v "$c" >/dev/null 2>&1 && "$c" -c "import sglang" >/dev/null 2>&1; then
       command -v "$c"; return 0
     fi
@@ -80,9 +82,9 @@ find_model_dir() {
 scan_model_dir() {
   # 在官方镜像常见目录中按名字扫描候选模型（显式传入路径优先）
   local base d
-  for base in /models /root/models /mnt/workspace/models; do
+  for base in /models /root/models /mnt/workspace/models /data/models /opt/models /workspace/models "$ROOT/models"; do
     [ -d "$base" ] || continue
-    for d in "$base"/Qwen4-35B* "$base"/DaisyRose-27B*; do
+    for d in "$base"/Qwen4-35B* "$base"/DaisyRose-27B* "$base"/*/*Qwen4-35B* "$base"/*/*DaisyRose-27B*; do
       [ -d "$d" ] || continue
       case "$d" in *FP8*|*fp8*) continue ;; esac
       [ -f "$d/config.json" ] && { echo "$d"; return 0; }
@@ -130,6 +132,7 @@ print_config() {
 do_check() {
   local fail=0
   print_config
+  command -v curl >/dev/null 2>&1 || { echo "[✗] 缺少 curl（健康检查与就绪等待需要）"; fail=1; }
   if [ -z "$PY" ]; then echo "[✗] 未找到可用的 python3/python"; fail=1;
   elif [ "${SKIP_IMPORT_CHECK:-0}" != "1" ] && ! "$PY" -c "import sglang" >/dev/null 2>&1; then
     echo "[✗] $PY 无法 import sglang，请设置 PYTHON_BIN 指向官方镜像内已装 SGLang 的 Python"; fail=1
@@ -156,9 +159,18 @@ do_check() {
 download_model() {
   local model_id="$1" dest="$2"
   [ "$ALLOW_DOWNLOAD" = "1" ] || return 1
+  [ -n "$PY" ] || { echo "[✗] 未找到 Python，无法下载模型"; return 1; }
   [ -n "$model_id" ] || { echo "[✗] 未设置模型 id，无法下载"; return 1; }
   echo "[*] 下载模型 $model_id -> $dest（需要联网，仅开发期使用）"
   mkdir -p "$dest"
+  if ! "$PY" -c "import modelscope" >/dev/null 2>&1 && ! command -v modelscope >/dev/null 2>&1; then
+    if [ "${AUTO_INSTALL_DEPS:-1}" = "1" ]; then
+      echo "[*] 缺少 modelscope，尝试 pip 安装（仅 ALLOW_DOWNLOAD=1 时触发）"
+      "$PY" -m pip install --quiet --disable-pip-version-check modelscope || {
+        echo "[✗] pip 安装 modelscope 失败（可能无网络或 Python 环境受限）"; return 1;
+      }
+    fi
+  fi
   if "$PY" -c "import modelscope" >/dev/null 2>&1; then
     "$PY" - "$model_id" "$dest" <<'PYEOF'
 import sys
@@ -220,7 +232,7 @@ start_sglang() {
 }
 
 do_start() {
-  do_check || { echo "[✗] 自检未通过，终止启动"; exit 1; }
+  # 显式开启自动下载时，先补齐缺失模型，再做统一自检（否则自检会在下载前退出）
   if [ "$ALLOW_DOWNLOAD" = "1" ]; then
     if [ -z "$BIG_MODEL_PATH" ] || [ ! -d "$BIG_MODEL_PATH" ]; then
       download_model "$BIG_MODEL_ID" "${BIG_MODEL_PATH:-/models/Qwen4-35B-Q4}" || true
@@ -229,6 +241,7 @@ do_start() {
       download_model "$SMALL_MODEL_ID" "${SMALL_MODEL_PATH:-/models/Qwen3-1.7B}" || true
     fi
   fi
+  do_check || { echo "[✗] 自检未通过，终止启动"; exit 1; }
   if [ -z "$BIG_MODEL_PATH" ] || [ ! -d "$BIG_MODEL_PATH" ]; then
     echo "[✗] 主模型目录不存在，无法启动。请设置 BIG_MODEL_PATH（或 ALLOW_DOWNLOAD=1 + BIG_MODEL_ID）"
     exit 1
