@@ -120,6 +120,7 @@ bash scripts/deploy_contest.sh stop
 
 - 默认预算：主模型 `--mem-fraction-static 0.70`、小模型 `0.12`，单卡 48GB 留约 8GB 余量；支持 0.5B–4B 级小模型，小模型启动失败不阻塞主模型（`SMALL_REQUIRED=1` 可改为强依赖）。
 - Windows 本机可双击或命令行运行根目录 `deploy_contest.cmd`（`deploy_contest.cmd check`/`start`/`status`/`stop`）：它按 `%~dp0` 定位仓库，通过 WSL 执行同一个 `scripts/deploy_contest.sh`，并把 `BIG_MODEL_PATH`、`SMALL_MODEL_PATH`、`PYTHON_BIN`、`ENABLE_SMALL`、`START_CONSOLE`、`BIG_EXTRA_ARGS` 等环境变量传入 WSL；官方 Linux 实例上直接运行 `bash scripts/deploy_contest.sh start`。
+- 不加载真实模型、不需要 GPU 的命令链路测试：`bash scripts/test_deploy_mock.sh`（用轻量 HTTP 服务模拟主/小模型与控制台，验证 `check → start → 幂等 start → status → stop`）。
 - 默认不联网：模型必须已在本地；仅开发期需要自动下载时显式设置 `ALLOW_DOWNLOAD=1` 与 `BIG_MODEL_ID`/`SMALL_MODEL_ID`。
 - 不需要小模型时 `ENABLE_SMALL=0`；只部署模型不起控制台时 `START_CONSOLE=0`。
 - 控制台通过 `SGLANG_BASE_URL=http://127.0.0.1:${BIG_PORT}/v1` 连主模型；小模型独立监听 `${SMALL_PORT:-30001}`。
