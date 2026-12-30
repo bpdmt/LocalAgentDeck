@@ -250,8 +250,9 @@ do_start() {
       echo "[=] 控制台已在 :$WEB_PORT 运行，跳过启动"
     else
       echo "[*] 启动控制台：http://127.0.0.1:$WEB_PORT"
-      NO_LLM=1 DETACH=1 SGLANG_BASE_URL="http://127.0.0.1:$BIG_PORT/v1" SGLANG_MODEL="${SGLANG_MODEL:-default}" \
-        PYTHON_BIN="$PY" WEB_PORT="$WEB_PORT" bash "$ROOT/start.sh" > "$LOG_DIR/web_launch.log" 2>&1 &
+      NO_LLM=1 SGLANG_BASE_URL="http://127.0.0.1:$BIG_PORT/v1" SGLANG_MODEL="${SGLANG_MODEL:-default}" \
+        WEB_PORT="$WEB_PORT" AGENT_WORKSPACE="${AGENT_WORKSPACE:-$ROOT/workspace}" \
+        nohup "$PY" "$ROOT/server.py" > "$LOG_DIR/web.log" 2>&1 < /dev/null &
       echo $! > "$LOG_DIR/web.pid"
       local i ok=0
       for i in $(seq 1 "$WAIT_WEB"); do
@@ -259,7 +260,7 @@ do_start() {
         sleep 1
       done
       if [ "$ok" = "1" ]; then echo "[✓] 控制台就绪（约 ${i}s）"; else
-        echo "[!] 控制台未就绪，日志：$LOG_DIR/web_launch.log 与 $ROOT/logs/web.log"
+        echo "[!] 控制台未就绪，日志：$LOG_DIR/web.log"
       fi
     fi
   fi
