@@ -246,7 +246,7 @@ cd LocalAgentDeck
 - [x] 登记 baseline commit：原登记 `de8e68f`（赛前最后功能提交；早期里程碑 `038d33a`）；`de8e68f` 之后到赛前 HEAD `9eeb0e2` 均为赛前提交，01-04 报名当日 HEAD 作为官方 baseline 回填，见 `BASELINE.md`；本仓库为独立 git 仓库，赛期改动提交在其后
 - [x] 单元测试 `tests/`（93 passed）与离线自检 `scripts/offline_check.py`（静态 + --live 均 PASS；仅精准豁免 `scripts/bootstrap_contest.sh`）（2026-12-30）
 - [x] 多轮会话复用基准 `bench_prefix.py --mode multiturn`（TTFT 229.3→27.2ms、8.43×、每轮省 ~2367 prefill tokens，2026-12-30）
-- [x] 提交版说明文档 `SUBMISSION.md`（架构/启动/演示路径/实测数据/赛期新增清单/限制，2026-12-30）
+- [x] 提交版说明文档 `SUBMISSION.md`（架构/启动/演示路径/实测数据/赛期新增清单 + 两个功能增量方案/赛期执行时间表/90 秒视频录制检查表/限制，2026-12-30）
 - [x] 任务轨迹落盘 `results/runs/` + 控制台重启后自动读回回放（2026-12-30 实测）
 - [x] 远端仓库已建并 push（2026-12-30）：https://github.com/bpdmt/LocalAgentDeck （public，`origin/main`）；赛期每次改动 commit + push
 - [x] 赛期提效包（2026-12-30）：`scripts/smoke_e2e.py`（+`results/verify_report.md` 实测 PASS）、`scripts/release_check.py`、`LICENSE`(MIT)、Dockerfile 草案完善、README 顶部评审范围声明；`../赛期执行清单.md` D0–D7 打勾表
