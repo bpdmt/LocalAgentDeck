@@ -102,6 +102,28 @@ bash start.sh                 # 起 SGLang(:30000) + 控制台(:8080)，Ctrl+C �
 
 ### 3.2 赛期（AMD 48GB 卡 / 官方 SGLang 镜像）
 
+开赛日一键部署（主模型 Qwen4-35B + 小模型 Qwen3-1.7B + 控制台）：
+
+```bash
+# D1 拿到实例后先自检：探测 Python/模型路径/端口，不启动服务
+bash scripts/deploy_contest.sh check
+
+# 按《开赛教学》确认模型路径后启动；路径可用环境变量覆盖
+# 官方镜像若需要额外后端参数，用 BIG_EXTRA_ARGS 覆盖默认值
+BIG_MODEL_PATH=/models/Qwen4-35B-Q4 SMALL_MODEL_PATH=/models/Qwen3-1.7B \
+  bash scripts/deploy_contest.sh start
+
+# 查看状态 / 停止本脚本启动的进程
+bash scripts/deploy_contest.sh status
+bash scripts/deploy_contest.sh stop
+```
+
+- 默认预算：主模型 `--mem-fraction-static 0.70`、小模型 `0.12`，单卡 48GB 留约 8GB 余量；支持 0.5B–4B 级小模型，小模型启动失败不阻塞主模型（`SMALL_REQUIRED=1` 可改为强依赖）。
+- 默认不联网：模型必须已在本地；仅开发期需要自动下载时显式设置 `ALLOW_DOWNLOAD=1` 与 `BIG_MODEL_ID`/`SMALL_MODEL_ID`。
+- 不需要小模型时 `ENABLE_SMALL=0`；只部署模型不起控制台时 `START_CONSOLE=0`。
+- 控制台通过 `SGLANG_BASE_URL=http://127.0.0.1:${BIG_PORT}/v1` 连主模型；小模型独立监听 `${SMALL_PORT:-30001}`。
+- 只起单个模型时也可用原 `start.sh`：
+
 ```bash
 SGLANG_MODEL_PATH=/path/to/Qwen4-35B-Q4 SGLANG_EXTRA_ARGS="--mem-fraction-static 0.85" bash start.sh
 ```
