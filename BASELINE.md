@@ -10,8 +10,8 @@
 | 仓库 | `LocalAgentDeck/`（独立 git 仓库，分支 `main`） |
 | **远端仓库** | **https://github.com/bpdmt/LocalAgentDeck** （public，`origin` 已配置，`main` 已 push，2026-12-30） |
 | **原登记 baseline commit** | **`de8e68f`** `feat: single-server concurrency check script + MI308X 35B results (1->8 clients, 45->193 tok/s)`（赛前最后功能提交，2026-12-30） |
-| 赛前提交序列（均在 `de8e68f` 之后、01-04 报名之前） | `de8e68f..9eeb0e2` 共 8 个提交：Windows/官方实例一键部署脚本（`deploy_contest.sh`/`deploy_contest.cmd`）、自动克隆引导（`bootstrap_contest.sh`）、mock 部署测试、文档与 baseline 登记；另有 2026-12-30 赛前文档/离线自检收口提交紧随 `9eeb0e2` 之后。**全部属赛前已有，不计赛期新增** |
-| **当前赛前 HEAD** | `9eeb0e2`（`feat: auto-clone repo in one-click deploy bootstrap`，2026-12-30；本轮文档收口提交为其后一个提交，以 `git rev-parse HEAD` 实际值为准） |
+| 赛前提交序列（均在 `de8e68f` 之后、01-04 报名之前） | `de8e68f..9eeb0e2` 共 9 个提交（文档登记、Windows/官方实例一键部署脚本 `deploy_contest.sh`/`deploy_contest.cmd`、自动克隆引导 `bootstrap_contest.sh`、mock 部署测试），其后 `6677229`（离线自检精准豁免 bootstrap + 单测 + release_check git 回退）、`fa8583e`（SUBMISSION/BASELINE/README 对齐）等赛前文档/自检收口提交。**全部属赛前已有，不计赛期新增** |
+| **当前赛前 HEAD** | `fa8583e`（赛前文档对齐；其后仅文档微调，以 `git rev-parse HEAD` 实际值为准，2026-12-30） |
 | **官方 baseline（待 01-04 报名时回填）** | 2027-01-04 报名当日 `git rev-parse HEAD` 的 commit（预计为 `9eeb0e2` 之后的赛前最新提交）；报名完成后在本表新增/改写该值，并把 `release_check.py` 的 `CONTEST_BASELINE` 设为同一 commit |
 | 早期开发里程碑（非官方评审基线） | `038d33a` `baseline: LocalAgentDeck 本地最小闭环（SGLang 接入 + Agent 循环 + 知识库检索 + Web 控制台 + 并发/资源面板 + 前缀复用基准 + 场景模板）`（20 个文件） |
 | 赛期约定 | 01-11 开赛后的所有改动提交在**报名当日登记的官方 baseline** 之后；提交评审时标注「赛期新增范围：`<官方 baseline>..HEAD`」（未回填前临时对照：`de8e68f..HEAD`，其中全部为赛前提交） |
