@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import textwrap
 from pathlib import Path
 from typing import Any, Dict
@@ -78,8 +79,14 @@ def _write_file(ws: Workspace, args: Dict[str, Any], append: bool = False) -> st
     return f"已{'追加' if append else '写入'} {rel}（{len(str(content))} 字符）"
 
 
-_SAFE_FUNCS = {k: getattr(math, k) for k in ("sqrt", "sin", "cos", "tan", "log", "log10", "exp", "floor", "ceil", "factorial")}
-_SAFE_FUNCS.update({"abs": abs, "round": round, "min": min, "max": max, "pow": pow})
+def _safe_factorial(n: Any) -> int:
+    if not isinstance(n, (int, float)) or int(n) != n or n < 0 or n > 1000:
+        raise ToolError("factorial 参数必须在 0–1000 的整数范围内")
+    return math.factorial(int(n))
+
+
+_SAFE_FUNCS = {k: getattr(math, k) for k in ("sqrt", "sin", "cos", "tan", "log", "log10", "exp", "floor", "ceil")}
+_SAFE_FUNCS.update({"factorial": _safe_factorial, "abs": abs, "round": round, "min": min, "max": max, "pow": pow})
 _SAFE_CONSTS = {"pi": math.pi, "e": math.e}
 
 
@@ -132,40 +139,139 @@ def _calc(ws: Workspace, args: Dict[str, Any]) -> str:
 _DANGEROUS_CODE_RE = re.compile(
     r"\b(os\.system|os\.popen|os\.exec\w*|os\.fork|os\.spawn\w*|os\.kill|os\.remove|os\.unlink|os\.rmdir|os\.removedirs"
     r"|os\.rename|os\.replace|os\.chmod|os\.chown|subprocess|shutil|ctypes|socket|pty|signal|sys\.exit|__import__)\b"
-    r"|(^|\n)\s*(import|from)\s+(os|subprocess|shutil|socket|ctypes|pty|signal)\b",
+    r"|(^|\n)\s*(import|from)\s+(os|subprocess|shutil|socket|ctypes|pty|signal|importlib|pathlib|urllib|http|requests)\b",
 )
+
+# run_python 允许的纯计算/数据处理模块；其余 import 一律拒绝
+_SAFE_MODULES = {
+    "math", "time", "json", "re", "statistics", "itertools",
+    "collections", "random", "datetime", "decimal", "fractions",
+}
+_BLOCKED_NAMES = {
+    "__import__", "__builtins__", "eval", "exec", "compile", "globals", "locals", "vars",
+    "getattr", "setattr", "delattr", "input", "breakpoint", "memoryview", "type", "object",
+    "dir", "help", "exit", "quit", "builtins", "os", "sys", "subprocess", "shutil",
+    "socket", "ctypes", "pty", "signal", "importlib", "pathlib", "urllib", "http", "requests",
+}
+_TOOL_GUARD_MSG = (
+    "run_python 仅用于纯计算/数据处理，禁止导入 os/subprocess 等模块或执行系统命令；"
+    "如需给出操作建议，请直接依据知识库用 final_answer 回答。"
+)
+
+_RUN_PYTHON_WRAPPER = r'''import builtins
+import pathlib
+import re
+
+ROOT = pathlib.Path(__ROOT__).resolve()
+_SAFE_MODULES = __SAFE_MODULES__
+_REAL_IMPORT = builtins.__import__
+_REAL_OPEN = builtins.open
+
+
+def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
+    top = str(name).split(".")[0]
+    if level != 0 or top not in _SAFE_MODULES:
+        raise ImportError("禁止导入模块: " + str(name))
+    return _REAL_IMPORT(name, globals, locals, fromlist, level)
+
+
+def _safe_open(file, mode="r", *args, **kwargs):
+    if isinstance(file, int):
+        raise PermissionError("禁止使用文件描述符打开文件")
+    raw = str(file)
+    p = pathlib.Path(file)
+    if not p.is_absolute() and not raw.startswith(("/", "\\")) and not re.match(r"^[A-Za-z]:", raw):
+        p = ROOT / p
+    p = p.resolve()
+    try:
+        p.relative_to(ROOT)
+    except ValueError:
+        raise PermissionError("路径越界: 只允许读写 workspace 目录内文件")
+    return _REAL_OPEN(p, mode, *args, **kwargs)
+
+
+builtins.open = _safe_open
+builtins.__import__ = _safe_import
+exec(compile(__USER_CODE__, "<run_python>", "exec"), {"__name__": "__main__"})
+'''
+
+
+def _validate_python_code(code: str) -> None:
+    """在运行前做 AST 白名单校验：挡住明显的越权导入/内省，减少对正则的依赖。"""
+    try:
+        tree = ast.parse(code, mode="exec")
+    except SyntaxError as e:
+        raise ToolError(f"run_python 语法错误: {e}")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.split(".")[0] not in _SAFE_MODULES:
+                    raise ToolError(f"{_TOOL_GUARD_MSG} 禁止导入模块: {alias.name}")
+        elif isinstance(node, ast.ImportFrom):
+            if node.level != 0 or not node.module or node.module.split(".")[0] not in _SAFE_MODULES:
+                raise ToolError(f"{_TOOL_GUARD_MSG} 禁止导入模块: {node.module or '.'}")
+        elif isinstance(node, ast.Attribute):
+            if node.attr.startswith("__"):
+                raise ToolError(f"{_TOOL_GUARD_MSG} 禁止访问双下划线属性: {node.attr}")
+        elif isinstance(node, ast.Name):
+            if node.id in _BLOCKED_NAMES or node.id.startswith("__"):
+                raise ToolError(f"{_TOOL_GUARD_MSG} 禁止使用名称: {node.id}")
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "open":
+            if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                raw = node.args[0].value
+                p = Path(raw)
+                if p.is_absolute() or raw.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", raw) or ".." in p.parts:
+                    raise ToolError(f"{_TOOL_GUARD_MSG} open 只允许 workspace 内相对路径: {raw}")
 
 
 def _run_python(ws: Workspace, args: Dict[str, Any]) -> str:
     code = str(args.get("code", ""))
     if not code.strip():
         raise ToolError("run_python 需要 code")
-    # 安全护栏：只允许纯计算/数据处理，模型不得借 run_python 执行系统命令（曾出现 sudo systemctl reboot 之类的越权尝试）
+    # 第一层：保留既有正则快速拦截（含明确错误文案）
     if _DANGEROUS_CODE_RE.search(code):
-        raise ToolError("run_python 仅用于纯计算/数据处理，禁止导入 os/subprocess 等模块或执行系统命令；如需给出操作建议，请直接依据知识库用 final_answer 回答。")
+        raise ToolError(_TOOL_GUARD_MSG)
+    # 第二层：AST 白名单；第三层：子进程内覆盖 open/__import__ 做 workspace 限制
+    _validate_python_code(code)
     timeout = int(args.get("timeout", 20))
     timeout = max(1, min(timeout, 30))
-    tmp = ws.root / ".tool_tmp.py"
-    tmp.write_text(textwrap.dedent(code), encoding="utf-8")
+    tmp_path: str | None = None
     try:
+        fd, tmp_path = tempfile.mkstemp(prefix="lad_run_", suffix=".py")
+        wrapper = (
+            _RUN_PYTHON_WRAPPER
+            .replace("__ROOT__", repr(str(ws.root)))
+            .replace("__SAFE_MODULES__", repr(sorted(_SAFE_MODULES)))
+            .replace("__USER_CODE__", repr(textwrap.dedent(code)))
+        )
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(wrapper)
+        env = {
+            "PYTHONIOENCODING": "utf-8",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "HOME": str(ws.root),
+            "PATH": os.environ.get("PATH", ""),
+        }
         proc = subprocess.run(
-            [sys.executable, str(tmp)],
+            [sys.executable, "-I", tmp_path],
             cwd=str(ws.root),
             capture_output=True,
-            text=True,
             timeout=timeout,
-            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            env=env,
         )
-        out = (proc.stdout or "") + (("\n[stderr]\n" + proc.stderr) if proc.stderr else "")
+        stdout = (proc.stdout or b"").decode("utf-8", errors="replace")
+        stderr = (proc.stderr or b"").decode("utf-8", errors="replace")
+        out = stdout + (("\n[stderr]\n" + stderr) if stderr else "")
         out = out.strip() or f"(退出码 {proc.returncode}，无输出)"
         return out[:3000]
     except subprocess.TimeoutExpired:
         return f"[超时] 超过 {timeout}s 被终止"
     finally:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
 
 
 def _search_kb(ws: Workspace, args: Dict[str, Any]) -> str:

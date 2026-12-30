@@ -80,6 +80,7 @@ def test_calc_allowed(ws, expr, expect):
     "2**100000",
     "1/0",
     "unknown_name",
+    "factorial(10000000)",
 ])
 def test_calc_rejects_unsafe_or_invalid(ws, expr):
     with pytest.raises(ToolError):
@@ -109,10 +110,36 @@ def test_run_python_writes_file_in_workspace(ws):
     "import ctypes",
     "__import__('os').popen('id')",
     "import signal",
+    "open('/etc/passwd').read()",
+    "open('../outside.txt','w').write('x')",
+    "import urllib.request",
+    "import importlib",
+    "import builtins",
+    "getattr(__builtins__, '__import__')('os')",
+    "().__class__.__bases__",
 ])
 def test_run_python_guardrail_blocks_system_calls(ws, code):
     with pytest.raises(ToolError, match="run_python 仅用于纯计算"):
         dispatch("run_python", {"code": code}, ws)
+    assert not (ws.root / ".tool_tmp.py").exists()
+
+
+def test_run_python_runtime_open_stays_in_workspace(ws):
+    # 动态拼接路径绕过静态校验时，子进程内的 safe_open 仍必须拦截越界读取
+    out = dispatch("run_python", {"code": "p = '/' + 'etc/passwd'\nprint(open(p).read())"}, ws)
+    assert "[stderr]" in out and "PermissionError" in out
+    assert "root:" not in out
+
+
+def test_run_python_parallel_uses_unique_temp_files(ws):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run(i):
+        return dispatch("run_python", {"code": f"print({i} * {i})"}, ws)
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        outs = list(ex.map(run, range(4)))
+    assert [o.strip() for o in outs] == ["0", "1", "4", "9"]
     assert not (ws.root / ".tool_tmp.py").exists()
 
 

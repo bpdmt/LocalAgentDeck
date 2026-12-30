@@ -10,10 +10,37 @@ cd "$HERE"
 # ---------- 可调参数（均可用环境变量覆盖） ----------
 SGLANG_PORT="${SGLANG_PORT:-30000}"
 WEB_PORT="${WEB_PORT:-8080}"
-MODEL_PATH="${SGLANG_MODEL_PATH:-/root/sglang-ht/models/Qwen3-1.7B}"
+# Python：优先选能 import sglang 的解释器；找不到再回退 python3（仅起控制台时也可用）
 PY="${PYTHON_BIN:-}"
 if [ -z "$PY" ]; then
-  if [ -x /root/sglang-ht/venv/bin/python ]; then PY=/root/sglang-ht/venv/bin/python; else PY=python3; fi
+  for cand in python3 python /usr/bin/python3 /usr/local/bin/python3 /opt/conda/bin/python \
+              /root/miniconda3/bin/python /opt/venv/bin/python /mnt/workspace/.sgl-venv/bin/python \
+              /root/sglang-ht/venv/bin/python; do
+    if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sglang" >/dev/null 2>&1; then
+      PY="$(command -v "$cand")"; break
+    fi
+  done
+  [ -n "$PY" ] || { for cand in python3 python; do command -v "$cand" >/dev/null 2>&1 && { PY="$(command -v "$cand")"; break; }; done; }
+fi
+[ -n "$PY" ] || { echo "[✗] 未找到 python3/python；请安装或用 PYTHON_BIN 指定"; exit 1; }
+
+# 模型路径：显式 SGLANG_MODEL_PATH 优先；否则按官方/本地常见目录自动探测（排除 FP8）
+find_model_dir() {
+  local pattern="$1" base d
+  for base in /models /root/models /mnt/workspace/models /data/models /opt/models /workspace/models \
+              "$HERE/models" /root/sglang-ht/models; do
+    [ -d "$base" ] || continue
+    for d in "$base"/$pattern "$base"/*/$pattern; do
+      [ -d "$d" ] || continue
+      case "$d" in *FP8*|*fp8*) continue ;; esac
+      [ -f "$d/config.json" ] && { echo "$d"; return 0; }
+    done
+  done
+  return 1
+}
+MODEL_PATH="${SGLANG_MODEL_PATH:-}"
+if [ -z "$MODEL_PATH" ]; then
+  MODEL_PATH="$(find_model_dir 'Qwen4-35B*' || find_model_dir 'DaisyRose-27B*' || find_model_dir 'Qwen3-1.7B*' || find_model_dir 'Qwen3-0.6B*' || true)"
 fi
 WAIT_LLM="${WAIT_LLM:-600}"
 LOG_DIR="$HERE/logs"; mkdir -p "$LOG_DIR"
@@ -21,7 +48,7 @@ export SGLANG_BASE_URL="${SGLANG_BASE_URL:-http://127.0.0.1:${SGLANG_PORT}/v1}"
 export SGLANG_MODEL="${SGLANG_MODEL:-default}"
 export AGENT_WORKSPACE="${AGENT_WORKSPACE:-$HERE/workspace}"
 
-# 本地 WSL 验证环境的默认参数（NVIDIA 8GB：triton + pytorch 采样后端绕开 flashinfer JIT）
+# 参数：显式 SGLANG_EXTRA_ARGS 优先；本地 WSL 8GB 验证环境走 triton/pytorch 后端；官方镜像默认开 metrics/cache-report
 if [ -z "${SGLANG_EXTRA_ARGS+x}" ]; then
   if [ -d /root/sglang-ht/venv ]; then
     SGLANG_EXTRA_ARGS="--mem-fraction-static 0.55 --attention-backend triton --sampling-backend pytorch --enable-cache-report --enable-metrics"
@@ -30,7 +57,7 @@ if [ -z "${SGLANG_EXTRA_ARGS+x}" ]; then
       export PATH="$CUDA_HOME/bin:$PATH"
     fi
   else
-    SGLANG_EXTRA_ARGS=""
+    SGLANG_EXTRA_ARGS="--mem-fraction-static ${SGLANG_MEM_FRACTION:-0.85} --enable-cache-report --enable-metrics"
   fi
 fi
 
@@ -50,6 +77,11 @@ if [ "${NO_LLM:-0}" != "1" ]; then
   if [ "$(health)" = "200" ]; then
     echo "[=] 检测到 SGLang 已在 :${SGLANG_PORT} 运行，跳过启动"
   else
+    if [ -z "$MODEL_PATH" ] || [ ! -d "$MODEL_PATH" ]; then
+      echo "[✗] 未找到模型目录：${MODEL_PATH:-<空>}"
+      echo "    请设置 SGLANG_MODEL_PATH=/path/to/Qwen4-35B-Q4（或按《开赛教学》的官方模型路径）后重试。"
+      exit 1
+    fi
     echo "[*] 启动 SGLang：model=${MODEL_PATH}"
     "$PY" -m sglang.launch_server --model-path "$MODEL_PATH" --host 0.0.0.0 --port "$SGLANG_PORT" \
       $SGLANG_EXTRA_ARGS > "$LOG_DIR/sglang.log" 2>&1 &

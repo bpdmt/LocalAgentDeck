@@ -79,12 +79,16 @@ def run_task(
     instruction: str,
     client: LLMClient,
     ws: Workspace,
-    max_steps: int = 8,
-    max_tokens: int = 512,
+    max_steps: Optional[int] = None,
+    max_tokens: Optional[int] = None,
     temperature: float = 0.1,
     on_event: Callable[[Dict[str, Any]], None] | None = None,
 ) -> Dict[str, Any]:
     """执行一个任务，返回包含 events / answer / usage / 计时 的结果字典。"""
+    if max_steps is None:
+        max_steps = int(os.environ.get("AGENT_MAX_STEPS", "8"))
+    if max_tokens is None:
+        max_tokens = int(os.environ.get("AGENT_MAX_TOKENS", "512"))
     kb_dir = os.environ.get("AGENT_KB_DIR", str(Path(__file__).resolve().parent.parent / "kb"))
     if getattr(ws, "kb", None) is None and Path(kb_dir).is_dir():
         ws.kb = KnowledgeBase(kb_dir)

@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 
 class LLMClient:
@@ -14,12 +15,12 @@ class LLMClient:
         self,
         base_url: str = "http://127.0.0.1:30000/v1",
         model: str = "default",
-        timeout: int = 180,
+        timeout: Optional[int] = None,
         disable_thinking: bool = True,
     ):
         self.base_url = base_url.rstrip("/")
         self.model = model
-        self.timeout = timeout
+        self.timeout = int(timeout if timeout is not None else os.environ.get("SGLANG_TIMEOUT", "180"))
         self.disable_thinking = disable_thinking
 
     # ---------- 基础调用 ----------

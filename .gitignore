@@ -5,3 +5,14 @@ workspace/
 .git/
 .venv/
 results/runs/
+results/exports/
+# 模型权重不提交进仓库（规则：模型由官方实例/魔搭提供，不交权重）
+models/
+*.safetensors
+*.gguf
+*.bin
+*.pt
+*.pth
+*.onnx
+.env
+.DS_Store

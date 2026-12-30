@@ -28,14 +28,33 @@ fi
 
 if [ ! -f "$REPO_DIR/scripts/deploy_contest.sh" ]; then
   command -v git >/dev/null 2>&1 || { echo "[✗] 未找到 git，无法自动克隆仓库"; exit 1; }
+  # 安全约束：绝不递归删除已有目录；只允许克隆到不存在或空目录
+  if [ -e "$REPO_DIR" ]; then
+    if [ -d "$REPO_DIR" ] && [ -z "$(ls -A "$REPO_DIR" 2>/dev/null)" ]; then
+      rmdir "$REPO_DIR"
+    else
+      echo "[✗] 目标目录已存在且非空，但不像 LocalAgentDeck 仓库：$REPO_DIR"
+      echo "    请换一个 REPO_DIR（不存在或空目录），或手动 clone 后重试；脚本不会删除已有目录。"
+      exit 1
+    fi
+  fi
   echo "[*] 未检测到 LocalAgentDeck 仓库，自动克隆：$REPO_URL"
   echo "[*] 目标目录：$REPO_DIR"
   mkdir -p "$(dirname "$REPO_DIR")"
-  rm -rf "$REPO_DIR"
-  if ! git clone --depth 1 "$REPO_URL" "$REPO_DIR"; then
+  TMP_CLONE="$(mktemp -d "$(dirname "$REPO_DIR")/.lad_clone.XXXXXX")"
+  cleanup_clone() { [ -n "${TMP_CLONE:-}" ] && [ -d "$TMP_CLONE" ] && rm -rf "$TMP_CLONE"; }
+  trap cleanup_clone EXIT
+  if ! git clone --depth 1 "$REPO_URL" "$TMP_CLONE"; then
     echo "[✗] 克隆仓库失败：若仓库为私有，请设置 REPO_URL 为带访问令牌的地址，或手动 clone 后重试"
     exit 1
   fi
+  if [ ! -f "$TMP_CLONE/scripts/deploy_contest.sh" ]; then
+    echo "[✗] 克隆完成但未找到 scripts/deploy_contest.sh：$TMP_CLONE"
+    exit 1
+  fi
+  mv "$TMP_CLONE" "$REPO_DIR"
+  TMP_CLONE=""
+  trap - EXIT
 else
   echo "[=] 使用已有仓库：$REPO_DIR"
   if [ "$UPDATE_REPO" = "1" ] && [ -d "$REPO_DIR/.git" ]; then

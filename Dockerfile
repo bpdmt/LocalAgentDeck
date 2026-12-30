@@ -1,10 +1,11 @@
-# 方向二（推理优化）才强制要求 Dockerfile；方向一保留此文件作为离线交付参考。
-# 赛期需替换为 AMD 官方提供的 SGLang 镜像及其 digest（见赛事群 / zero-to-sglang 第七章）。
+# 方向一（应用/Agent 主赛道）：不提交本文件。
+# 方向二（推理优化，可选）：草案，必须在 1/4 获取 AMD 官方统一镜像的真实 tag@digest 后回填
+# （FROM 行当前是占位符，未回填前不可构建；规则见 zero-to-sglang 第七章 / 赛事群《开赛教学》）。
 # 说明：
-#   - 镜像已自带 SGLang / torch / ROCm 运行时，本文件只叠加应用代码（requirements 里的 fastapi/uvicorn 官方镜像通常已带，如缺失则用镜像内 pip 离线安装）
-#   - 断网可构建：构建阶段不访问外网（不 COPY 模型权重；权重由宿主机挂载到 SGLANG_MODEL_PATH）
-#   - 运行时启动：start.sh 检测不到 /root/sglang-ht/venv 时 SGLANG_EXTRA_ARGS 自动留空（使用 AMD 镜像默认后端）
-FROM <AMD 官方 SGLang 镜像>:<tag>@<digest 赛期回填>
+#   - 官方镜像已自带 SGLang / torch / ROCm 运行时与固定 Qwen4-35B Q4 权重；本文件只叠加应用代码
+#   - 断网可构建：构建阶段不访问外网、不 COPY 模型权重；权重/模型目录由官方实例挂载到 SGLANG_MODEL_PATH
+#   - 运行时启动：start.sh 自动探测模型目录并选可用镜像内 python；本文件 ENV 只给默认值，可用 SGLANG_EXTRA_ARGS 覆盖
+FROM <方向二待回填: AMD官方SGLang统一镜像tag@digest>
 WORKDIR /app
 COPY agent/ /app/agent/
 COPY kb/ /app/kb/

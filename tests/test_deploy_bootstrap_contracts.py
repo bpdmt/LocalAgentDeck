@@ -66,7 +66,10 @@ def test_bootstrap_autoclone_env_contract_and_reuse_branch():
     assert clone_at < reuse_at, "自动克隆分支应位于已有仓库复用分支之前"
     assert 'if [ ! -f "$REPO_DIR/scripts/deploy_contest.sh" ]' in text
     assert 'if [ "$UPDATE_REPO" = "1" ]' in text
-    assert "rm -rf \"$REPO_DIR\"" in text  # 克隆前清理半成品目录，保证自动克隆可重试
+    # 安全约束：不得递归删除用户指定目录；只允许克隆到不存在/空目录，先克隆到临时目录再 mv
+    assert 'rm -rf "$REPO_DIR"' not in text
+    assert "绝对不会删除" in text or "不会删除已有目录" in text
+    assert "mktemp -d" in text and "mv \"$TMP_CLONE\" \"$REPO_DIR\"" in text
     # 最终委派给仓库内的 deploy_contest.sh
     assert 'exec bash "$REPO_DIR/scripts/deploy_contest.sh"' in text
 
